@@ -10,7 +10,7 @@ Built for the Long Tail: Seeker Mobile Apps with CoinGecko Data hackathon (CoinG
 
 - Installable Android APK (GitHub Release v1.0.0): https://github.com/akuraposo/geiger-seeker/releases/download/v1.0.0/geiger-seeker-v1.0.0.apk
 - Live Zero-Key CoinGecko Proxy (Public HTTPS): https://geiger-seeker-proxy.netlify.app (`/health`)
-- Demo video (<= 2:45): `[TODO: INSERT YOUTUBE/LOOM/X DEMO VIDEO URL]`
+- Demo video (1:35, 1080p): https://youtu.be/mrvGpbRWkeU
 - Solana dApp Store manifest: [`dapp-store/config.yaml`](./dapp-store/config.yaml)
 
 ### Screenshots (Native Android APK on Emulator + Fake Wallet)
