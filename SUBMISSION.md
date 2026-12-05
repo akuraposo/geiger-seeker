@@ -48,4 +48,4 @@ Every workflow in GEIGER relies on native Android hardware or OS APIs:
 - Installable Android APK (GitHub Release v1.0.0): https://github.com/akuraposo/geiger-seeker/releases/download/v1.0.0/geiger-seeker-v1.0.0.apk
 - Live Public Zero-Key CoinGecko Proxy: https://geiger-seeker-proxy.netlify.app
 - Demo Video (1:35, 1080p): https://youtu.be/mrvGpbRWkeU
-- Build-in-Public X Post: `[TODO: INSERT X POST URL]`
+- Build-in-Public X Post: https://x.com/balapanmlayu/status/2129159267148300718
