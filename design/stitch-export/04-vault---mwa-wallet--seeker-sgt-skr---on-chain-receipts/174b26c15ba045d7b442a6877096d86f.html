@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>GEIGER · VAULT</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#e3e2e6",
+            "tertiary": "#005daa",
+            "on-error": "#ffffff",
+            "border-chassis": "#D8D4C8",
+            "inverse-primary": "#ffb59e",
+            "surface-container-highest": "#fcdcd3",
+            "bg-keycap-pressed": "#EAE7DF",
+            "primary": "#aa3000",
+            "on-secondary": "#ffffff",
+            "on-surface-variant": "#5c4037",
+            "ink-oled-secondary": "#9CA0AA",
+            "ink-primary": "#121316",
+            "led-caution": "#FFB300",
+            "on-primary-fixed-variant": "#852400",
+            "outline-variant": "#e6beb2",
+            "on-background": "#281712",
+            "ink-muted": "#8A8880",
+            "surface-dim": "#f3d3ca",
+            "on-primary-container": "#fffbff",
+            "outline": "#916f65",
+            "on-primary": "#ffffff",
+            "led-hazard": "#E53935",
+            "bg-keycap": "#FFFFFF",
+            "ink-oled-primary": "#F8F9FA",
+            "surface-tint": "#ae3200",
+            "primary-fixed": "#ffdbd0",
+            "tertiary-container": "#0075d5",
+            "tertiary-fixed-dim": "#a5c8ff",
+            "surface-variant": "#fcdcd3",
+            "tertiary-fixed": "#d4e3ff",
+            "on-error-container": "#93000a",
+            "primary-container": "#d43f00",
+            "bg-track": "#E5E2D9",
+            "on-secondary-fixed-variant": "#46464a",
+            "error": "#ba1a1a",
+            "secondary-container": "#e3e2e6",
+            "bg-chassis": "#F4F2EC",
+            "surface-bright": "#fff8f6",
+            "on-secondary-fixed": "#1b1b1f",
+            "ink-secondary": "#5C5B56",
+            "bg-oled": "#121316",
+            "border-oled": "#2A2D35",
+            "surface-container-lowest": "#ffffff",
+            "error-container": "#ffdad6",
+            "surface-container-high": "#ffe2da",
+            "inverse-surface": "#3f2c26",
+            "primary-fixed-dim": "#ffb59e",
+            "surface-container-low": "#fff1ed",
+            "background": "#fff8f6",
+            "accent-orange": "#FF4D00",
+            "on-tertiary-fixed": "#001c3a",
+            "secondary-fixed-dim": "#c7c6ca",
+            "surface": "#fff8f6",
+            "surface-container": "#ffe9e3",
+            "on-surface": "#281712",
+            "on-tertiary-container": "#fefcff",
+            "on-secondary-container": "#646468",
+            "on-primary-fixed": "#3a0b00",
+            "inverse-on-surface": "#ffede8",
+            "secondary": "#5e5e62",
+            "border-strong": "#B9B4A6",
+            "on-tertiary": "#ffffff",
+            "bg-oled-elevated": "#1B1D22",
+            "led-clean": "#00C853",
+            "on-tertiary-fixed-variant": "#004785"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "10px",
+            "space-xs": "4px",
+            "margin": "16px",
+            "space-lg": "16px",
+            "space-md": "12px",
+            "space-xl": "24px",
+            "space-sm": "8px"
+          },
+          "fontFamily": {
+            "hardware-wordmark": ["Space Grotesk"],
+            "matrix-metric": ["JetBrains Mono"],
+            "hero-score": ["JetBrains Mono"],
+            "hairline-badge": ["JetBrains Mono"],
+            "section-micro": ["Space Grotesk"],
+            "token-price": ["JetBrains Mono"],
+            "screen-title": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "hardware-wordmark": ["13px", { "lineHeight": "16px", "letterSpacing": "0.16em", "fontWeight": "600" }],
+            "matrix-metric": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "hero-score": ["52px", { "lineHeight": "52px", "fontWeight": "400" }],
+            "hairline-badge": ["11px", { "lineHeight": "14px", "fontWeight": "500" }],
+            "section-micro": ["10px", { "lineHeight": "14px", "letterSpacing": "0.14em", "fontWeight": "600" }],
+            "token-price": ["26px", { "lineHeight": "32px", "fontWeight": "500" }],
+            "screen-title": ["20px", { "lineHeight": "24px", "letterSpacing": "-0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    body {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-bg-chassis text-ink-primary min-h-screen flex flex-col items-center justify-start selection:bg-accent-orange selection:text-on-primary">
+<!-- Mobile Instrument Container (390px reference) -->
+<div class="w-full max-w-[390px] min-h-screen bg-bg-chassis flex flex-col relative pb-[76px]">
+<!-- TopAppBar -->
+<header class="flex justify-between items-center w-full px-margin py-space-md bg-bg-chassis sticky top-0 z-40">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-accent-orange text-[18px]" data-icon="sensors">sensors</span>
+<span class="font-hardware-wordmark text-hardware-wordmark text-ink-primary">GEIGER · VAULT</span>
+</div>
+<!-- Cluster Segmented Switch -->
+<div aria-label="Cluster Switch" class="flex items-center bg-bg-track p-[2px] rounded-lg border border-border-chassis" role="group">
+<button class="px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge bg-bg-keycap text-ink-primary border border-border-chassis transition-colors duration-100" id="btn-devnet" onclick="setCluster('DEVNET')" type="button">
+          DEVNET
+        </button>
+<button class="px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge text-ink-secondary hover:text-ink-primary border border-transparent transition-colors duration-100" id="btn-mainnet" onclick="setCluster('MAINNET')" type="button">
+          MAINNET
+        </button>
+</div>
+</header>
+<!-- Main Instrument Canvas -->
+<main class="flex-1 px-margin flex flex-col gap-gutter">
+<!-- Recessed Anodized Carbon OLED Wallet Card -->
+<section class="bg-bg-oled rounded-full border border-border-oled p-space-lg flex flex-col gap-space-md">
+<!-- Top Row: MWA Address & Connection LED -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="w-[6px] h-[6px] rounded-full bg-led-clean inline-block"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">MWA · CONNECTED</span>
+</div>
+<button class="flex items-center gap-space-xs px-space-sm py-[3px] rounded bg-bg-oled-elevated border border-border-oled text-ink-oled-primary hover:border-ink-oled-secondary transition-colors duration-100" onclick="copyAddress()" type="button">
+<span class="font-hairline-badge text-hairline-badge" id="wallet-addr">7xKp...9mQa</span>
+<span class="material-symbols-outlined text-[13px] text-ink-oled-secondary" data-icon="content_copy">content_copy</span>
+</button>
+</div>
+<!-- Balance Readout -->
+<div class="flex flex-col gap-[2px] py-space-xs">
+<div class="flex items-baseline gap-space-sm">
+<span class="font-token-price text-token-price text-ink-oled-primary tracking-tight" id="sol-balance">2.4820 SOL</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary" id="fiat-subtitle">≈ $457.18 USD · CoinGecko FX</span>
+</div>
+<!-- Phosphor Green Hardware Badge -->
+<div class="flex items-center">
+<div class="inline-flex items-center gap-space-xs px-space-sm py-[4px] rounded bg-bg-oled-elevated border border-border-oled">
+<span class="material-symbols-outlined text-led-clean text-[14px]" data-icon="verified_user">verified_user</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean">SEEKER GENESIS TOKEN (SGT) · VERIFIED</span>
+</div>
+</div>
+<!-- Secondary Row: $SKR Balance -->
+<div class="pt-space-sm border-t border-border-oled flex items-center justify-between">
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">$SKR BALANCE</span>
+<span class="font-matrix-metric text-matrix-metric text-ink-oled-primary">1,250 SKR <span class="text-ink-oled-secondary text-[12px]">($52.50)</span></span>
+</div>
+</section>
+<!-- Tactile Action Buttons Side-by-Side -->
+<section class="grid grid-cols-2 gap-gutter">
+<button class="bg-accent-orange text-on-primary rounded-lg px-space-sm py-space-md flex items-center justify-center gap-space-xs border border-primary active:bg-primary transition-colors duration-100" id="btn-mwa" onclick="triggerMwa()" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="usb">usb</span>
+<span class="font-hairline-badge text-hairline-badge text-center leading-tight">CONNECT / REAUTHORIZE MWA</span>
+</button>
+<button class="bg-bg-keycap text-ink-primary rounded-lg px-space-sm py-space-md flex items-center justify-center gap-space-xs border border-border-chassis hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" id="btn-airdrop" onclick="triggerAirdrop()" type="button">
+<span class="material-symbols-outlined text-[16px] text-ink-secondary" data-icon="water_drop">water_drop</span>
+<span class="font-hairline-badge text-hairline-badge text-center leading-tight">DEVNET AIRDROP (+1 SOL)</span>
+</button>
+</section>
+<!-- Section Label -->
+<div class="pt-space-sm flex items-center justify-between">
+<h2 class="font-section-micro text-section-micro text-ink-secondary">ON-CHAIN AUDIT &amp; PAY RECEIPTS</h2>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">3 LOGS</span>
+</div>
+<!-- Thermal Hardware Log Receipt Cards -->
+<section class="flex flex-col gap-gutter">
+<!-- Receipt 1 -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between gap-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="w-[6px] h-[6px] rounded-full bg-led-clean inline-block"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">MEMO STAMP · BONK · SCORE 18/100</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">4vQ9...k2Lm</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs border-t border-border-chassis">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary">2025-05-14 14:22:08 UTC</span>
+<div class="flex items-center gap-space-xs">
+<a class="inline-flex items-center gap-[3px] px-space-sm py-[3px] rounded bg-bg-chassis border border-border-chassis font-hairline-badge text-hairline-badge text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100" href="#explorer">
+<span>EXPLORER</span>
+<span class="material-symbols-outlined text-[12px]" data-icon="open_in_new">open_in_new</span>
+</a>
+<button aria-label="Share receipt" class="p-[4px] rounded bg-bg-chassis border border-border-chassis text-ink-secondary hover:text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined text-[14px]" data-icon="ios_share">ios_share</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Receipt 2 -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between gap-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="w-[6px] h-[6px] rounded-full bg-led-clean inline-block"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">MEMO STAMP · WIF · SCORE 12/100</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">9nR2...p8Vx</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs border-t border-border-chassis">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary">2025-05-14 11:05:41 UTC</span>
+<div class="flex items-center gap-space-xs">
+<a class="inline-flex items-center gap-[3px] px-space-sm py-[3px] rounded bg-bg-chassis border border-border-chassis font-hairline-badge text-hairline-badge text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100" href="#explorer">
+<span>EXPLORER</span>
+<span class="material-symbols-outlined text-[12px]" data-icon="open_in_new">open_in_new</span>
+</a>
+<button aria-label="Share receipt" class="p-[4px] rounded bg-bg-chassis border border-border-chassis text-ink-secondary hover:text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined text-[14px]" data-icon="ios_share">ios_share</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Receipt 3 -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between gap-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="w-[6px] h-[6px] rounded-full bg-led-clean inline-block"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">PAY RECEIPT · JUP · SCORE 06/100</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">2mK7...t4Bq</span>
+</div>
+<div class="flex items-center justify-between pt-space-xs border-t border-border-chassis">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary">2025-05-13 19:48:15 UTC</span>
+<div class="flex items-center gap-space-xs">
+<a class="inline-flex items-center gap-[3px] px-space-sm py-[3px] rounded bg-bg-chassis border border-border-chassis font-hairline-badge text-hairline-badge text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100" href="#explorer">
+<span>EXPLORER</span>
+<span class="material-symbols-outlined text-[12px]" data-icon="open_in_new">open_in_new</span>
+</a>
+<button aria-label="Share receipt" class="p-[4px] rounded bg-bg-chassis border border-border-chassis text-ink-secondary hover:text-ink-primary hover:bg-bg-keycap-pressed transition-colors duration-100 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined text-[14px]" data-icon="ios_share">ios_share</span>
+</button>
+</div>
+</div>
+</article>
+</section>
+<!-- Mandatory CoinGecko Attribution Footer -->
+<footer class="py-space-md flex items-center justify-center">
+<a class="inline-flex items-center gap-space-xs px-space-sm py-[4px] rounded bg-bg-track border border-border-chassis font-hairline-badge text-hairline-badge text-ink-secondary hover:text-ink-primary transition-colors duration-100" href="https://www.coingecko.com" rel="noopener noreferrer" target="_blank">
+<span>FX &amp; PRICES · POWERED BY COINGECKO API</span>
+</a>
+</footer>
+</main>
+<!-- BottomNavBar (4-tab hardware dock, VAULT active) -->
+<nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-50 grid grid-cols-4 gap-px bg-border-chassis">
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#reticle">
+<span class="material-symbols-outlined text-[20px] mb-[2px]" data-icon="center_focus_strong">center_focus_strong</span>
+<span class="font-section-micro text-section-micro">RETICLE</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#radar">
+<span class="material-symbols-outlined text-[20px] mb-[2px]" data-icon="radar">radar</span>
+<span class="font-section-micro text-section-micro">RADAR</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#sentinel">
+<span class="material-symbols-outlined text-[20px] mb-[2px]" data-icon="shield">shield</span>
+<span class="font-section-micro text-section-micro">SENTINEL</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-primary border-t-4 border-accent-orange py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#vault">
+<span class="material-symbols-outlined text-[20px] mb-[2px]" data-icon="inventory_2">inventory_2</span>
+<span class="font-section-micro text-section-micro">VAULT</span>
+</a>
+</nav>
+</div>
+<script>
+    let currentSol = 2.4820;
+    const solPriceUsd = 184.20;
+
+    function setCluster(cluster) {
+      const devBtn = document.getElementById('btn-devnet');
+      const mainBtn = document.getElementById('btn-mainnet');
+      const airdropBtn = document.getElementById('btn-airdrop');
+
+      if (cluster === 'DEVNET') {
+        devBtn.className = 'px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge bg-bg-keycap text-ink-primary border border-border-chassis transition-colors duration-100';
+        mainBtn.className = 'px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge text-ink-secondary hover:text-ink-primary border border-transparent transition-colors duration-100';
+        airdropBtn.disabled = false;
+        airdropBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+      } else {
+        mainBtn.className = 'px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge bg-bg-keycap text-ink-primary border border-border-chassis transition-colors duration-100';
+        devBtn.className = 'px-space-sm py-[3px] rounded font-hairline-badge text-hairline-badge text-ink-secondary hover:text-ink-primary border border-transparent transition-colors duration-100';
+        airdropBtn.disabled = true;
+        airdropBtn.classList.add('opacity-40', 'cursor-not-allowed');
+      }
+    }
+
+    function copyAddress() {
+      const addrEl = document.getElementById('wallet-addr');
+      const original = addrEl.textContent;
+      addrEl.textContent = 'COPIED';
+      setTimeout(() => {
+        addrEl.textContent = original;
+      }, 1000);
+    }
+
+    function triggerAirdrop() {
+      currentSol += 1.0;
+      document.getElementById('sol-balance').textContent = currentSol.toFixed(4) + ' SOL';
+      const usdVal = (currentSol * solPriceUsd).toFixed(2);
+      document.getElementById('fiat-subtitle').textContent = `≈ $${usdVal} USD · CoinGecko FX`;
+    }
+
+    function triggerMwa() {
+      const btn = document.getElementById('btn-mwa');
+      const label = btn.querySelector('span:last-child');
+      const original = label.textContent;
+      label.textContent = 'AUTHORIZING...';
+      setTimeout(() => {
+        label.textContent = original;
+      }, 900);
+    }
+  </script>
+</body></html>

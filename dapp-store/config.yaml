@@ -1,0 +1,69 @@
+# Solana dApp Store Publisher Manifest for GEIGER (Solana Seeker)
+# Note: Official Solana Mobile publishing uses the Solana Publisher Portal
+# (https://publish.solanamobile.com/) and @solana-mobile/dapp-store-cli with
+# this metadata + the signed release APK (com.geiger.seeker).
+
+publisher:
+  name: GEIGER Labs
+  website: https://github.com/geiger-seeker/geiger-seeker
+  email: builders@geiger-seeker.example
+  support_email: support@geiger-seeker.example
+
+app:
+  name: GEIGER
+  android_package: com.geiger.seeker
+  urls:
+    license_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/LICENSE
+    copyright_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/LICENSE
+    privacy_policy_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/PRIVACY.md
+    website: https://github.com/geiger-seeker/geiger-seeker
+  media:
+    - purpose: icon
+      uri: ./assets/icon-512.png
+    - purpose: banner
+      uri: ./assets/banner-1200x600.png
+    - purpose: screenshot
+      uri: ./assets/screenshot-1-reticle.png
+    - purpose: screenshot
+      uri: ./assets/screenshot-2-radar.png
+    - purpose: screenshot
+      uri: ./assets/screenshot-3-sentinel.png
+    - purpose: screenshot
+      uri: ./assets/screenshot-4-vault.png
+
+release:
+  catalog:
+    en-US:
+      name: GEIGER
+      short_description: Tactile long-tail Solana token counter powered by CoinGecko.
+      long_description: >
+        GEIGER turns your Solana Seeker into a tactile long-tail token risk and
+        market telemetry instrument powered by CoinGecko on-chain data. Point the
+        Camera Reticle at any token QR or Solana Pay link to feel instant Geiger
+        haptic waveforms matched to a 0-100 Radiation Score (pool liquidity depth,
+        pool age, 1h/24h sell pressure, Solana RPC mint/freeze authority,
+        Token-2022 PermanentDelegate/TransferFee extensions, and Top-10 holder
+        concentration). Shake to sweep live CoinGecko trending & new Solana pools,
+        arm pocket Sentinel watchlist alerts, verify your Seeker Genesis Token
+        (SGT) and $SKR balance, and stamp on-chain SPL Memo audits via Mobile
+        Wallet Adapter. Powered by CoinGecko.
+      new_in_version: Initial hackathon release for Solana Seeker (MWA, SGT/SKR, 8 CoinGecko endpoints).
+      saga_features: >
+        Hardware-tuned Geiger haptic waveforms, Camera Reticle HUD, Accelerometer
+        Shake-to-Sweep pool radar, MWA Seed Vault signing, and Token-2022 SGT check.
+  android_details:
+    android_package: com.geiger.seeker
+    min_sdk: 24
+    target_sdk: 35
+    version: 1.0.0
+    version_code: 1
+    permissions:
+      - android.permission.INTERNET
+      - android.permission.CAMERA
+      - android.permission.VIBRATE
+      - android.permission.POST_NOTIFICATIONS
+    locales:
+      - en-US
+  files:
+    - purpose: install
+      uri: ../geiger-seeker/android/app/build/outputs/apk/release/app-release.apk

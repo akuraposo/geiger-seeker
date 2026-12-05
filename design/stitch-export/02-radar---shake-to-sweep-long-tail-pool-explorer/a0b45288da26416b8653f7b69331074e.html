@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>GEIGER · RADAR</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "background": "#fff8f6",
+            "secondary-fixed-dim": "#c7c6ca",
+            "bg-chassis": "#F4F2EC",
+            "tertiary-fixed": "#d4e3ff",
+            "on-background": "#281712",
+            "on-secondary-fixed": "#1b1b1f",
+            "inverse-primary": "#ffb59e",
+            "inverse-surface": "#3f2c26",
+            "on-secondary": "#ffffff",
+            "ink-secondary": "#5C5B56",
+            "border-chassis": "#D8D4C8",
+            "on-tertiary": "#ffffff",
+            "bg-keycap": "#FFFFFF",
+            "ink-oled-primary": "#F8F9FA",
+            "bg-keycap-pressed": "#EAE7DF",
+            "inverse-on-surface": "#ffede8",
+            "ink-primary": "#121316",
+            "on-surface": "#281712",
+            "on-secondary-fixed-variant": "#46464a",
+            "surface-tint": "#ae3200",
+            "led-clean": "#00C853",
+            "bg-oled": "#121316",
+            "outline": "#916f65",
+            "secondary-container": "#e3e2e6",
+            "surface-container-highest": "#fcdcd3",
+            "surface-variant": "#fcdcd3",
+            "on-error": "#ffffff",
+            "primary-fixed-dim": "#ffb59e",
+            "surface-dim": "#f3d3ca",
+            "secondary": "#5e5e62",
+            "tertiary": "#005daa",
+            "error-container": "#ffdad6",
+            "primary": "#aa3000",
+            "surface-container-high": "#ffe2da",
+            "surface-bright": "#fff8f6",
+            "on-primary-container": "#fffbff",
+            "ink-oled-secondary": "#9CA0AA",
+            "primary-container": "#d43f00",
+            "on-primary-fixed": "#3a0b00",
+            "border-strong": "#B9B4A6",
+            "on-error-container": "#93000a",
+            "tertiary-container": "#0075d5",
+            "on-surface-variant": "#5c4037",
+            "primary-fixed": "#ffdbd0",
+            "on-tertiary-container": "#fefcff",
+            "error": "#ba1a1a",
+            "secondary-fixed": "#e3e2e6",
+            "led-hazard": "#E53935",
+            "on-primary-fixed-variant": "#852400",
+            "border-oled": "#2A2D35",
+            "on-tertiary-fixed": "#001c3a",
+            "on-secondary-container": "#646468",
+            "tertiary-fixed-dim": "#a5c8ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#fff1ed",
+            "on-tertiary-fixed-variant": "#004785",
+            "accent-orange": "#FF4D00",
+            "bg-oled-elevated": "#1B1D22",
+            "bg-track": "#E5E2D9",
+            "surface": "#fff8f6",
+            "on-primary": "#ffffff",
+            "outline-variant": "#e6beb2",
+            "ink-muted": "#8A8880",
+            "led-caution": "#FFB300",
+            "surface-container": "#ffe9e3"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xs": "4px",
+            "space-sm": "8px",
+            "space-xl": "24px",
+            "margin": "16px",
+            "space-md": "12px",
+            "gutter": "10px",
+            "space-lg": "16px"
+          },
+          "fontFamily": {
+            "screen-title": [
+              "Space Grotesk"
+            ],
+            "section-micro": [
+              "Space Grotesk"
+            ],
+            "token-price": [
+              "JetBrains Mono"
+            ],
+            "hairline-badge": [
+              "JetBrains Mono"
+            ],
+            "matrix-metric": [
+              "JetBrains Mono"
+            ],
+            "hero-score": [
+              "JetBrains Mono"
+            ],
+            "hardware-wordmark": [
+              "Space Grotesk"
+            ]
+          },
+          "fontSize": {
+            "screen-title": [
+              "20px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "section-micro": [
+              "10px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.14em",
+                "fontWeight": "600"
+              }
+            ],
+            "token-price": [
+              "26px",
+              {
+                "lineHeight": "32px",
+                "fontWeight": "500"
+              }
+            ],
+            "hairline-badge": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "fontWeight": "500"
+              }
+            ],
+            "matrix-metric": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "500"
+              }
+            ],
+            "hero-score": [
+              "52px",
+              {
+                "lineHeight": "52px",
+                "fontWeight": "400"
+              }
+            ],
+            "hardware-wordmark": [
+              "13px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.16em",
+                "fontWeight": "600"
+              }
+            ]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-bg-chassis text-ink-primary antialiased selection:bg-accent-orange selection:text-on-primary min-h-screen flex flex-col">
+<!-- 1. Top Hardware Status Bar -->
+<header class="bg-bg-chassis sticky top-0 z-40">
+<div class="flex justify-between items-center w-full px-margin py-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-accent-orange text-screen-title leading-none" data-icon="sensors">sensors</span>
+<span class="font-hardware-wordmark text-hardware-wordmark text-ink-primary">GEIGER · RADAR</span>
+</div>
+<button class="font-hairline-badge text-hairline-badge text-ink-primary bg-bg-keycap border border-border-chassis rounded px-space-sm py-space-xs hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" type="button">
+        USD
+      </button>
+</div>
+</header>
+<!-- Main Instrument Canvas -->
+<main class="flex-1 w-full max-w-md mx-auto px-margin pb-24 flex flex-col gap-gutter">
+<!-- 2. Recessed Carbon OLED Mini-Strip -->
+<section aria-label="Pinned Seeker Ecosystem Quotes" class="bg-bg-oled border border-border-oled rounded-full px-space-md py-space-sm">
+<div class="grid grid-cols-3 divide-x divide-border-oled">
+<div class="flex flex-col pr-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">SOL</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+3.4%</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-oled-primary tabular-nums">$184.20</span>
+</div>
+<div class="flex flex-col px-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">SKR</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+8.1%</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-oled-primary tabular-nums">$0.042</span>
+</div>
+<div class="flex flex-col pl-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">JUP</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+1.9%</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-oled-primary tabular-nums">$1.12</span>
+</div>
+</div>
+</section>
+<!-- 3. Search & Sweep Action Row -->
+<section aria-label="Token Search and Sweep" class="flex flex-col gap-space-xs">
+<div class="flex items-stretch gap-space-sm">
+<div class="flex-1 flex items-center bg-bg-keycap border border-border-chassis rounded-full px-space-md focus-within:border-ink-primary transition-colors duration-100">
+<span class="material-symbols-outlined text-ink-muted mr-space-sm text-screen-title leading-none" data-icon="search">search</span>
+<input class="w-full bg-transparent border-0 p-0 py-space-md font-hairline-badge text-hairline-badge text-ink-primary placeholder:text-ink-muted focus:ring-0" placeholder="Search 51M+ Solana tokens or paste mint..." type="text"/>
+</div>
+<button class="bg-accent-orange text-on-primary rounded-full px-space-md py-space-sm flex flex-col items-center justify-center gap-0.5 active:bg-primary transition-colors duration-100 shrink-0" id="sweep-btn" type="button">
+<span class="material-symbols-outlined text-on-primary leading-none" data-icon="radar">radar</span>
+<span class="font-section-micro text-section-micro text-on-primary">SWEEP</span>
+</button>
+</div>
+<div class="flex items-center justify-between px-space-xs">
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">SHAKE PHONE TO SWEEP POOLS</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary tabular-nums" id="sweep-status">READY · 51.4M</span>
+</div>
+</section>
+<!-- 4. Segmented Hardware Toggle -->
+<section aria-label="Pool Filter" class="grid grid-cols-2 bg-bg-track border border-border-chassis rounded-lg p-0.5">
+<button class="font-section-micro text-section-micro py-space-sm rounded bg-bg-oled text-ink-oled-primary transition-colors duration-100" id="tab-trending" type="button">
+        TRENDING POOLS
+      </button>
+<button class="font-section-micro text-section-micro py-space-sm rounded text-ink-secondary hover:text-ink-primary transition-colors duration-100" id="tab-new" type="button">
+        NEW POOLS
+      </button>
+</section>
+<!-- 5. Stacked List of Tactile White Keycap Cards -->
+<section aria-label="Pool Telemetry Feed" class="flex flex-col gap-gutter">
+<!-- Row 1: JUP/SOL -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex items-center justify-between gap-space-sm hover:bg-bg-keycap-pressed transition-colors duration-100">
+<div class="flex flex-col gap-space-xs min-w-0 flex-1">
+<div class="flex items-baseline gap-space-sm">
+<span class="font-matrix-metric text-matrix-metric text-ink-primary font-semibold">JUP/SOL</span>
+<span class="font-matrix-metric text-matrix-metric text-ink-primary tabular-nums">$1.12</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+1.9%</span>
+</div>
+<div class="flex items-center gap-space-md">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary tabular-nums">LIQ $4.8M</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted tabular-nums">AGE 2y</span>
+</div>
+<div class="flex items-center gap-space-sm pt-0.5">
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">1H B/S</span>
+<div class="flex-1 h-1.5 bg-bg-track rounded-full overflow-hidden flex max-w-28">
+<div class="bg-led-clean h-full w-3/5"></div>
+<div class="bg-led-hazard h-full w-2/5"></div>
+</div>
+</div>
+</div>
+<div class="shrink-0 flex items-center gap-1.5 border border-border-chassis bg-bg-chassis rounded px-space-sm py-space-xs">
+<span class="w-2 h-2 rounded-full bg-led-clean"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary tabular-nums">CLEAN 12</span>
+</div>
+</article>
+<!-- Row 2: WIF/USDC -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex items-center justify-between gap-space-sm hover:bg-bg-keycap-pressed transition-colors duration-100">
+<div class="flex flex-col gap-space-xs min-w-0 flex-1">
+<div class="flex items-baseline gap-space-sm">
+<span class="font-matrix-metric text-matrix-metric text-ink-primary font-semibold">WIF/USDC</span>
+<span class="font-matrix-metric text-matrix-metric text-ink-primary tabular-nums">$2.48</span>
+<span class="font-hairline-badge text-hairline-badge text-led-hazard tabular-nums">-4.2%</span>
+</div>
+<div class="flex items-center gap-space-md">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary tabular-nums">LIQ $12.1M</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted tabular-nums">AGE 1y</span>
+</div>
+<div class="flex items-center gap-space-sm pt-0.5">
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">1H B/S</span>
+<div class="flex-1 h-1.5 bg-bg-track rounded-full overflow-hidden flex max-w-28">
+<div class="bg-led-clean h-full w-2/5"></div>
+<div class="bg-led-hazard h-full w-3/5"></div>
+</div>
+</div>
+</div>
+<div class="shrink-0 flex items-center gap-1.5 border border-border-chassis bg-bg-chassis rounded px-space-sm py-space-xs">
+<span class="w-2 h-2 rounded-full bg-led-caution"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary tabular-nums">CAUTION 38</span>
+</div>
+</article>
+<!-- Row 3: PEPECAT/SOL -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex items-center justify-between gap-space-sm hover:bg-bg-keycap-pressed transition-colors duration-100">
+<div class="flex flex-col gap-space-xs min-w-0 flex-1">
+<div class="flex items-baseline gap-space-sm">
+<span class="font-matrix-metric text-matrix-metric text-ink-primary font-semibold">PEPECAT/SOL</span>
+<span class="font-matrix-metric text-matrix-metric text-ink-primary tabular-nums">$0.00041</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+42.0%</span>
+</div>
+<div class="flex items-center gap-space-md">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary tabular-nums">LIQ $6.4K</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted tabular-nums">AGE 3h</span>
+</div>
+<div class="flex items-center gap-space-sm pt-0.5">
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">1H B/S</span>
+<div class="flex-1 h-1.5 bg-bg-track rounded-full overflow-hidden flex max-w-28">
+<div class="bg-led-clean h-full w-4/5"></div>
+<div class="bg-led-hazard h-full w-1/5"></div>
+</div>
+</div>
+</div>
+<div class="shrink-0 flex items-center gap-1.5 border border-border-chassis bg-bg-chassis rounded px-space-sm py-space-xs">
+<span class="w-2 h-2 rounded-full bg-led-hazard"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary tabular-nums">HAZARD 84</span>
+</div>
+</article>
+<!-- Row 4: SKR/SOL -->
+<article class="bg-bg-keycap border border-border-chassis rounded-full p-space-md flex items-center justify-between gap-space-sm hover:bg-bg-keycap-pressed transition-colors duration-100">
+<div class="flex flex-col gap-space-xs min-w-0 flex-1">
+<div class="flex items-baseline gap-space-sm">
+<span class="font-matrix-metric text-matrix-metric text-ink-primary font-semibold">SKR/SOL</span>
+<span class="font-matrix-metric text-matrix-metric text-ink-primary tabular-nums">$0.042</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean tabular-nums">+8.1%</span>
+</div>
+<div class="flex items-center gap-space-md">
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary tabular-nums">LIQ $890K</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted tabular-nums">AGE 45d</span>
+</div>
+<div class="flex items-center gap-space-sm pt-0.5">
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">1H B/S</span>
+<div class="flex-1 h-1.5 bg-bg-track rounded-full overflow-hidden flex max-w-28">
+<div class="bg-led-clean h-full w-3/4"></div>
+<div class="bg-led-hazard h-full w-1/4"></div>
+</div>
+</div>
+</div>
+<div class="shrink-0 flex items-center gap-1.5 border border-border-chassis bg-bg-chassis rounded px-space-sm py-space-xs">
+<span class="w-2 h-2 rounded-full bg-led-clean"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary tabular-nums">CLEAN 19</span>
+</div>
+</article>
+</section>
+<!-- 6. Subtle Monospace Attribution Footer -->
+<footer class="pt-space-sm pb-space-md flex justify-center">
+<a class="inline-flex items-center gap-1.5 font-hairline-badge text-hairline-badge text-ink-muted hover:text-ink-secondary transition-colors duration-100" href="https://www.coingecko.com/en/api" rel="noopener noreferrer" target="_blank">
+<span>POWERED BY COINGECKO ONCHAIN API</span>
+</a>
+</footer>
+</main>
+<!-- 7. Bottom 4-Tab Tactile Hardware Dock -->
+<nav aria-label="Primary Hardware Navigation" class="fixed bottom-0 left-0 w-full z-50 grid grid-cols-4 gap-px bg-border-chassis">
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#">
+<span class="material-symbols-outlined mb-0.5" data-icon="center_focus_strong">center_focus_strong</span>
+<span class="font-section-micro text-section-micro">RETICLE</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-bg-keycap text-ink-primary border-t-4 border-accent-orange py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#">
+<span class="material-symbols-outlined text-accent-orange mb-0.5" data-icon="radar">radar</span>
+<span class="font-section-micro text-section-micro">RADAR</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#">
+<span class="material-symbols-outlined mb-0.5" data-icon="shield">shield</span>
+<span class="font-section-micro text-section-micro">SENTINEL</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100" href="#">
+<span class="material-symbols-outlined mb-0.5" data-icon="inventory_2">inventory_2</span>
+<span class="font-section-micro text-section-micro">VAULT</span>
+</a>
+</nav>
+<script>
+    const tabTrending = document.getElementById('tab-trending');
+    const tabNew = document.getElementById('tab-new');
+    const sweepBtn = document.getElementById('sweep-btn');
+    const sweepStatus = document.getElementById('sweep-status');
+
+    function setActiveTab(active, inactive) {
+      active.classList.add('bg-bg-oled', 'text-ink-oled-primary');
+      active.classList.remove('text-ink-secondary');
+      inactive.classList.remove('bg-bg-oled', 'text-ink-oled-primary');
+      inactive.classList.add('text-ink-secondary');
+    }
+
+    tabTrending.addEventListener('click', () => setActiveTab(tabTrending, tabNew));
+    tabNew.addEventListener('click', () => setActiveTab(tabNew, tabTrending));
+
+    sweepBtn.addEventListener('click', () => {
+      sweepStatus.textContent = 'SWEEPING...';
+      setTimeout(() => {
+        sweepStatus.textContent = 'SYNCED · 51.4M';
+      }, 600);
+    });
+  </script>
+</body></html>

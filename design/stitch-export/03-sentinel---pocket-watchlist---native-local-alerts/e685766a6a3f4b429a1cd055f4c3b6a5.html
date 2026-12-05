@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>GEIGER · SENTINEL</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-container": "#fffbff",
+            "on-surface": "#281712",
+            "primary-fixed": "#ffdbd0",
+            "inverse-primary": "#ffb59e",
+            "on-primary": "#ffffff",
+            "secondary-fixed": "#e3e2e6",
+            "secondary-container": "#e3e2e6",
+            "bg-oled": "#121316",
+            "secondary-fixed-dim": "#c7c6ca",
+            "border-oled": "#2A2D35",
+            "primary": "#aa3000",
+            "on-secondary-container": "#646468",
+            "ink-primary": "#121316",
+            "tertiary-fixed": "#d4e3ff",
+            "surface-variant": "#fcdcd3",
+            "border-strong": "#B9B4A6",
+            "inverse-on-surface": "#ffede8",
+            "bg-keycap-pressed": "#EAE7DF",
+            "on-error-container": "#93000a",
+            "tertiary-container": "#0075d5",
+            "ink-oled-primary": "#F8F9FA",
+            "surface-dim": "#f3d3ca",
+            "bg-oled-elevated": "#1B1D22",
+            "tertiary": "#005daa",
+            "accent-orange": "#FF4D00",
+            "tertiary-fixed-dim": "#a5c8ff",
+            "inverse-surface": "#3f2c26",
+            "error-container": "#ffdad6",
+            "error": "#ba1a1a",
+            "led-clean": "#00C853",
+            "on-tertiary": "#ffffff",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#e6beb2",
+            "led-hazard": "#E53935",
+            "on-surface-variant": "#5c4037",
+            "surface-tint": "#ae3200",
+            "on-tertiary-fixed": "#001c3a",
+            "bg-keycap": "#FFFFFF",
+            "bg-track": "#E5E2D9",
+            "on-secondary-fixed-variant": "#46464a",
+            "surface-container-high": "#ffe2da",
+            "on-background": "#281712",
+            "bg-chassis": "#F4F2EC",
+            "ink-oled-secondary": "#9CA0AA",
+            "surface-container-highest": "#fcdcd3",
+            "on-primary-fixed-variant": "#852400",
+            "background": "#fff8f6",
+            "on-tertiary-container": "#fefcff",
+            "outline": "#916f65",
+            "on-primary-fixed": "#3a0b00",
+            "surface-bright": "#fff8f6",
+            "border-chassis": "#D8D4C8",
+            "led-caution": "#FFB300",
+            "surface-container": "#ffe9e3",
+            "surface": "#fff8f6",
+            "surface-container-lowest": "#ffffff",
+            "on-secondary-fixed": "#1b1b1f",
+            "surface-container-low": "#fff1ed",
+            "secondary": "#5e5e62",
+            "on-tertiary-fixed-variant": "#004785",
+            "ink-secondary": "#5C5B56",
+            "on-error": "#ffffff",
+            "primary-container": "#d43f00",
+            "ink-muted": "#8A8880",
+            "primary-fixed-dim": "#ffb59e"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "24px",
+            "space-xs": "4px",
+            "space-md": "12px",
+            "gutter": "10px",
+            "margin": "16px",
+            "space-lg": "16px",
+            "space-sm": "8px"
+          },
+          "fontFamily": {
+            "screen-title": ["Space Grotesk"],
+            "hardware-wordmark": ["Space Grotesk"],
+            "hero-score": ["JetBrains Mono"],
+            "token-price": ["JetBrains Mono"],
+            "hairline-badge": ["JetBrains Mono"],
+            "section-micro": ["Space Grotesk"],
+            "matrix-metric": ["JetBrains Mono"]
+          },
+          "fontSize": {
+            "screen-title": ["20px", { "lineHeight": "24px", "letterSpacing": "-0.02em", "fontWeight": "500" }],
+            "hardware-wordmark": ["13px", { "lineHeight": "16px", "letterSpacing": "0.16em", "fontWeight": "600" }],
+            "hero-score": ["52px", { "lineHeight": "52px", "fontWeight": "400" }],
+            "token-price": ["26px", { "lineHeight": "32px", "fontWeight": "500" }],
+            "hairline-badge": ["11px", { "lineHeight": "14px", "fontWeight": "500" }],
+            "section-micro": ["10px", { "lineHeight": "14px", "letterSpacing": "0.14em", "fontWeight": "600" }],
+            "matrix-metric": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      background-color: #F4F2EC;
+      color: #121316;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    @keyframes pulse-led {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .led-pulse {
+      animation: pulse-led 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-bg-chassis text-ink-primary min-h-screen flex justify-center">
+<div class="w-full max-w-[390px] min-h-screen bg-bg-chassis flex flex-col relative pb-[76px]">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 bg-bg-chassis flex justify-between items-center w-full px-margin py-space-md">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-accent-orange text-[18px]" data-icon="sensors">sensors</span>
+<span class="font-hardware-wordmark text-hardware-wordmark text-ink-primary">GEIGER · SENTINEL</span>
+</div>
+<div class="flex items-center gap-space-xs bg-bg-keycap border border-border-chassis rounded-[6px] px-space-sm py-space-xs">
+<span class="w-1.5 h-1.5 rounded-full bg-led-clean led-pulse"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary" id="armed-count-badge">3 ARMED</span>
+</div>
+</header>
+<!-- Main Instrument Canvas -->
+<main class="px-margin flex flex-col gap-gutter flex-1">
+<!-- Recessed Anodized Carbon OLED Status Panel -->
+<section class="bg-bg-oled border border-border-oled rounded-[16px] p-space-lg flex flex-col gap-space-md">
+<div class="flex items-center justify-between border-b border-border-oled pb-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="w-2 h-2 rounded-full bg-led-clean led-pulse"></span>
+<span class="font-section-micro text-section-micro text-ink-oled-primary">WATCHDOG STATUS: ACTIVE</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">14:32:08 UTC</span>
+</div>
+<div class="flex flex-col gap-space-xs py-space-xs">
+<span class="font-section-micro text-section-micro text-ink-oled-secondary">TELEMETRY LOG</span>
+<div class="flex items-baseline justify-between">
+<span class="font-matrix-metric text-matrix-metric text-ink-oled-primary" id="alerts-fired-readout">0 ALERTS FIRED TODAY</span>
+<span class="font-hairline-badge text-hairline-badge text-led-clean">RPC 12ms</span>
+</div>
+</div>
+<!-- Single Safety Orange Tactile Hero Trigger -->
+<button class="w-full bg-accent-orange hover:bg-primary-container active:scale-[0.99] transition-all duration-100 rounded-[8px] py-space-md px-space-lg flex items-center justify-between cursor-pointer" id="fire-test-btn" onclick="triggerTestAlert()">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-on-primary text-[18px]" data-icon="notifications_active">notifications_active</span>
+<span class="font-hardware-wordmark text-hardware-wordmark text-on-primary">FIRE TEST ALERT</span>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-on-primary opacity-80">HAPTIC + PUSH</span>
+</button>
+</section>
+<!-- Section Divider Header -->
+<div class="flex items-center justify-between pt-space-xs px-space-xs">
+<span class="font-section-micro text-section-micro text-ink-secondary">ARMED WATCHLIST</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-muted">THRESHOLD RULES</span>
+</div>
+<!-- Armed Token Cards List -->
+<section class="flex flex-col gap-gutter">
+<!-- Card 1: BONK/SOL -->
+<article class="bg-bg-keycap border border-border-chassis rounded-[12px] p-[14px] flex flex-col gap-space-md">
+<div class="flex items-start justify-between">
+<div class="flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-sm">
+<span class="font-screen-title text-screen-title text-ink-primary">BONK/SOL</span>
+<span class="inline-flex items-center gap-1 bg-bg-chassis border border-border-chassis rounded-[6px] px-space-sm py-[2px]">
+<span class="w-1.5 h-1.5 rounded-full bg-led-clean"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">CLEAN 18</span>
+</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-secondary">$0.00002418</span>
+</div>
+<button class="flex items-center gap-1 bg-bg-chassis hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed border border-border-chassis rounded-[6px] px-space-sm py-space-xs transition-colors" onclick="jumpToReticle('BONK/SOL')">
+<span class="font-section-micro text-section-micro text-ink-primary">SCAN</span>
+<span class="material-symbols-outlined text-ink-primary text-[14px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<div class="grid grid-cols-3 gap-space-xs pt-space-xs border-t border-border-chassis">
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">LIQ -20%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">PRICE ±15%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-chassis text-ink-muted border border-border-chassis rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="false" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-ink-muted"></span>
+<span class="font-hairline-badge text-hairline-badge">SELL &gt;3X</span>
+</button>
+</div>
+</article>
+<!-- Card 2: JUP/SOL -->
+<article class="bg-bg-keycap border border-border-chassis rounded-[12px] p-[14px] flex flex-col gap-space-md">
+<div class="flex items-start justify-between">
+<div class="flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-sm">
+<span class="font-screen-title text-screen-title text-ink-primary">JUP/SOL</span>
+<span class="inline-flex items-center gap-1 bg-bg-chassis border border-border-chassis rounded-[6px] px-space-sm py-[2px]">
+<span class="w-1.5 h-1.5 rounded-full bg-led-clean"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">CLEAN 12</span>
+</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-secondary">$1.0842</span>
+</div>
+<button class="flex items-center gap-1 bg-bg-chassis hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed border border-border-chassis rounded-[6px] px-space-sm py-space-xs transition-colors" onclick="jumpToReticle('JUP/SOL')">
+<span class="font-section-micro text-section-micro text-ink-primary">SCAN</span>
+<span class="material-symbols-outlined text-ink-primary text-[14px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<div class="grid grid-cols-3 gap-space-xs pt-space-xs border-t border-border-chassis">
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">LIQ -20%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">PRICE ±15%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-chassis text-ink-muted border border-border-chassis rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="false" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-ink-muted"></span>
+<span class="font-hairline-badge text-hairline-badge">SELL &gt;3X</span>
+</button>
+</div>
+</article>
+<!-- Card 3: WIF/USDC -->
+<article class="bg-bg-keycap border border-border-chassis rounded-[12px] p-[14px] flex flex-col gap-space-md">
+<div class="flex items-start justify-between">
+<div class="flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-sm">
+<span class="font-screen-title text-screen-title text-ink-primary">WIF/USDC</span>
+<span class="inline-flex items-center gap-1 bg-bg-chassis border border-border-chassis rounded-[6px] px-space-sm py-[2px]">
+<span class="w-1.5 h-1.5 rounded-full bg-led-caution"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-primary">CAUTION 38</span>
+</span>
+</div>
+<span class="font-matrix-metric text-matrix-metric text-ink-secondary">$2.4190</span>
+</div>
+<button class="flex items-center gap-1 bg-bg-chassis hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed border border-border-chassis rounded-[6px] px-space-sm py-space-xs transition-colors" onclick="jumpToReticle('WIF/USDC')">
+<span class="font-section-micro text-section-micro text-ink-primary">SCAN</span>
+<span class="material-symbols-outlined text-ink-primary text-[14px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<div class="grid grid-cols-3 gap-space-xs pt-space-xs border-t border-border-chassis">
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">LIQ -20%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-oled text-ink-oled-primary border border-bg-oled rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="true" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-accent-orange"></span>
+<span class="font-hairline-badge text-hairline-badge">PRICE ±15%</span>
+</button>
+<button class="rule-chip flex items-center justify-center gap-1.5 bg-bg-chassis text-ink-muted border border-border-chassis rounded-[6px] py-space-sm px-space-xs transition-colors" data-active="false" onclick="toggleRule(this)">
+<span class="w-1.5 h-1.5 rounded-full bg-ink-muted"></span>
+<span class="font-hairline-badge text-hairline-badge">SELL &gt;3X</span>
+</button>
+</div>
+</article>
+</section>
+<!-- Mandatory Attribution Footer -->
+<footer class="py-space-md flex justify-center">
+<a class="inline-flex items-center gap-space-xs bg-bg-track border border-border-chassis rounded-[6px] px-space-sm py-space-xs hover:bg-bg-keycap-pressed transition-colors" href="https://www.coingecko.com" rel="noopener noreferrer" target="_blank">
+<span class="w-1.5 h-1.5 rounded-full bg-ink-secondary"></span>
+<span class="font-hairline-badge text-hairline-badge text-ink-secondary">LIVE FEED · POWERED BY COINGECKO API</span>
+</a>
+</footer>
+</main>
+<!-- BottomNavBar (4-tab hardware dock) -->
+<nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-50 grid grid-cols-4 gap-px bg-border-chassis">
+<button class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100">
+<span class="material-symbols-outlined text-[20px] mb-space-xs" data-icon="center_focus_strong">center_focus_strong</span>
+<span class="font-section-micro text-section-micro">RETICLE</span>
+</button>
+<button class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100">
+<span class="material-symbols-outlined text-[20px] mb-space-xs" data-icon="radar">radar</span>
+<span class="font-section-micro text-section-micro">RADAR</span>
+</button>
+<button class="flex flex-col items-center justify-center bg-bg-keycap text-ink-primary border-t-4 border-accent-orange py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100">
+<span class="material-symbols-outlined text-[20px] mb-space-xs text-accent-orange" data-icon="shield" style="font-variation-settings: 'FILL' 1;">shield</span>
+<span class="font-section-micro text-section-micro">SENTINEL</span>
+</button>
+<button class="flex flex-col items-center justify-center bg-bg-keycap text-ink-secondary border-t-4 border-transparent py-space-sm hover:bg-bg-keycap-pressed active:bg-bg-keycap-pressed transition-colors duration-100">
+<span class="material-symbols-outlined text-[20px] mb-space-xs" data-icon="inventory_2">inventory_2</span>
+<span class="font-section-micro text-section-micro">VAULT</span>
+</button>
+</nav>
+<!-- Native Android Notification Toast Simulation -->
+<div class="fixed top-4 left-1/2 -translate-x-1/2 w-[358px] bg-bg-oled border border-border-oled rounded-[12px] p-space-md flex items-center justify-between z-50 opacity-0 pointer-events-none transition-all duration-200 -translate-y-4" id="android-toast">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-accent-orange text-[18px]" data-icon="warning">warning</span>
+<div class="flex flex-col">
+<span class="font-section-micro text-section-micro text-ink-oled-primary">GEIGER SENTINEL · TEST</span>
+<span class="font-hairline-badge text-hairline-badge text-ink-oled-secondary">Haptic crackle + push verified</span>
+</div>
+</div>
+<span class="font-hairline-badge text-hairline-badge text-accent-orange">NOW</span>
+</div>
+</div>
+<script>
+    let alertCount = 0;
+
+    function triggerTestAlert() {
+      alertCount++;
+      const readout = document.getElementById('alerts-fired-readout');
+      readout.textContent = `${alertCount} ALERT${alertCount > 1 ? 'S' : ''} FIRED TODAY`;
+
+      if (navigator.vibrate) {
+        navigator.vibrate([30, 40, 20, 50, 30]);
+      }
+
+      const toast = document.getElementById('android-toast');
+      toast.classList.remove('opacity-0', '-translate-y-4', 'pointer-events-none');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      setTimeout(() => {
+        toast.classList.remove('opacity-100', 'translate-y-0');
+        toast.classList.add('opacity-0', '-translate-y-4', 'pointer-events-none');
+      }, 2600);
+    }
+
+    function toggleRule(btn) {
+      const isActive = btn.getAttribute('data-active') === 'true';
+      const dot = btn.querySelector('span:first-child');
+
+      if (isActive) {
+        btn.setAttribute('data-active', 'false');
+        btn.classList.remove('bg-bg-oled', 'text-ink-oled-primary', 'border-bg-oled');
+        btn.classList.add('bg-bg-chassis', 'text-ink-muted', 'border-border-chassis');
+        dot.classList.remove('bg-accent-orange');
+        dot.classList.add('bg-ink-muted');
+      } else {
+        btn.setAttribute('data-active', 'true');
+        btn.classList.remove('bg-bg-chassis', 'text-ink-muted', 'border-border-chassis');
+        btn.classList.add('bg-bg-oled', 'text-ink-oled-primary', 'border-bg-oled');
+        dot.classList.remove('bg-ink-muted');
+        dot.classList.add('bg-accent-orange');
+      }
+    }
+
+    function jumpToReticle(ticker) {
+      const toast = document.getElementById('android-toast');
+      toast.querySelector('.text-ink-oled-primary').textContent = `RETICLE · ${ticker}`;
+      toast.querySelector('.text-ink-oled-secondary').textContent = 'Opening live radiation scan...';
+      toast.classList.remove('opacity-0', '-translate-y-4', 'pointer-events-none');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      setTimeout(() => {
+        toast.classList.remove('opacity-100', 'translate-y-0');
+        toast.classList.add('opacity-0', '-translate-y-4', 'pointer-events-none');
+      }, 1800);
+    }
+  </script>
+</body></html>
