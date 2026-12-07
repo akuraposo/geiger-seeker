@@ -1,6 +1,6 @@
 import { RiskLevel } from '@/constants/geiger-theme'
 
-export const LIVE_PUBLIC_PROXY_URL = 'https://geiger-seeker-proxy.netlify.app'
+export const LIVE_PUBLIC_PROXY_URL = 'https://geiger-seeker-proxy.agoenkcoeg4.workers.dev'
 
 export interface Attribution {
   label: string

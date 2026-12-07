@@ -72,6 +72,10 @@ let lastPublicOnchainAt = 0;
 const PUBLIC_MIN_GAP_MS = 2200;
 
 async function schedulePublicOnchain<T>(fn: () => Promise<T>): Promise<T> {
+  // Cloudflare Workers forbids awaiting I/O promises created by a different request.
+  if (typeof (globalThis as { caches?: unknown }).caches !== 'undefined') {
+    return fn();
+  }
   const run = publicOnchainChain.then(async () => {
     const elapsed = Date.now() - lastPublicOnchainAt;
     if (elapsed < PUBLIC_MIN_GAP_MS) {
@@ -91,26 +95,27 @@ async function fetchJsonWithRetry<T>(
   url: string,
   headers: Record<string, string>,
 ): Promise<{ status: number; data: T | null }> {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  const maxAttempts = typeof (globalThis as { caches?: unknown }).caches !== 'undefined' ? 2 : 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const data = (await res.json()) as T;
         return { status: res.status, data };
       }
-      if (res.status === 429 && attempt < 3) {
+      if (res.status === 429 && attempt < maxAttempts - 1) {
         const retryAfterSec = Number(res.headers.get('retry-after') ?? '0');
         const delayMs =
           Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.min(12000, retryAfterSec * 1000)
-            : 3000 * (attempt + 1);
+            ? Math.min(4000, retryAfterSec * 1000)
+            : 1500 * (attempt + 1);
         await sleep(delayMs);
         continue;
       }
       return { status: res.status, data: null };
     } catch {
-      if (attempt < 3) {
-        await sleep(800 * (attempt + 1));
+      if (attempt < maxAttempts - 1) {
+        await sleep(600 * (attempt + 1));
         continue;
       }
       return { status: 0, data: null };

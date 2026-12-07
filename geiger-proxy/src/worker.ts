@@ -1,0 +1,277 @@
+import {
+  getConfiguredMode,
+  getFxRates,
+  getPoolOhlcv,
+  getPoolTrades,
+  getRadarPools,
+  getTokenAudit,
+  searchSolanaPools,
+} from './coingecko.js';
+import { getWalletSeekerStatus, isValidSolanaAddress } from './solanaRpc.js';
+import { COINGECKO_ATTRIBUTION } from './types.js';
+
+export interface WorkerEnv {
+  COINGECKO_API_KEY?: string;
+  COINGECKO_PLAN?: string;
+  SOLANA_RPC_URL?: string;
+  SOLANA_DEVNET_RPC_URL?: string;
+  CACHE_TTL_MS?: string;
+  STALE_TTL_MS?: string;
+}
+
+const memCache = new Map<string, { value: unknown; storedAt: number }>();
+
+async function cachedJson<T>(
+  key: string,
+  edgeSec: number,
+  fetcher: () => Promise<T>,
+): Promise<Response> {
+  const now = Date.now();
+  const hit = memCache.get(key);
+  if (hit && now - hit.storedAt <= edgeSec * 1000) {
+    return jsonResponse(hit.value, 200, cacheHeaders('hit', edgeSec));
+  }
+  try {
+    const fresh = await fetcher();
+    memCache.set(key, { value: fresh, storedAt: Date.now() });
+    return jsonResponse(fresh, 200, cacheHeaders('miss', edgeSec));
+  } catch (err) {
+    if (hit && now - hit.storedAt <= 900_000) {
+      return jsonResponse(hit.value, 200, cacheHeaders('stale', edgeSec));
+    }
+    throw err;
+  }
+}
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+};
+
+const LANDING_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GEIGER Proxy — Cloudflare Workers Zero-Key CoinGecko Relay</title>
+    <style>
+      body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #F4F2EC; color: #121316; margin: 0; padding: 32px 20px; }
+      .card { max-width: 560px; margin: 0 auto; background: #121316; color: #F8F9FA; border-radius: 16px; padding: 24px; border: 1px solid #2A2D35; }
+      .led { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #00C853; margin-right: 8px; }
+      a { color: #FF4D00; text-decoration: none; }
+      code { background: #1B1D22; padding: 2px 6px; border-radius: 4px; }
+      ul { line-height: 1.8; padding-left: 20px; color: #9CA0AA; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div><span class="led"></span><strong>GEIGER · ZERO-KEY COINGECKO PROXY (CLOUDFLARE EDGE)</strong></div>
+      <p style="color:#9CA0AA;font-size:13px;">Edge telemetry relay for the GEIGER Solana Seeker Android app. Zero API keys ship inside the APK.</p>
+      <ul>
+        <li><a href="/health">GET /health</a></li>
+        <li><code>GET /api/token/:mint</code></li>
+        <li><code>GET /api/pool/:pool/ohlcv</code> &amp; <code>/trades</code></li>
+        <li><a href="/api/radar?tab=trending">GET /api/radar?tab=trending</a></li>
+        <li><a href="/api/fx?vs=usd,eur,idr,sgd,jpy">GET /api/fx?vs=usd,eur,idr,sgd,jpy</a></li>
+        <li><code>GET /api/wallet/:address/seeker</code></li>
+      </ul>
+      <p style="font-size:12px;margin-top:20px;color:#9CA0AA;">
+        Data: <a href="https://www.coingecko.com?utm_source=geiger-seeker&utm_medium=referral" target="_blank" rel="noreferrer">Powered by CoinGecko ↗</a>
+      </p>
+    </div>
+  </body>
+</html>`;
+
+function syncProcessEnv(env: WorkerEnv): void {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  if (!proc) {
+    (globalThis as { process?: { env: Record<string, string | undefined> } }).process = { env: {} };
+  }
+  const target = (globalThis as { process: { env: Record<string, string | undefined> } }).process.env;
+  if (env.COINGECKO_API_KEY !== undefined) target.COINGECKO_API_KEY = env.COINGECKO_API_KEY;
+  if (env.COINGECKO_PLAN !== undefined) target.COINGECKO_PLAN = env.COINGECKO_PLAN;
+  if (env.SOLANA_RPC_URL !== undefined) target.SOLANA_RPC_URL = env.SOLANA_RPC_URL;
+  if (env.SOLANA_DEVNET_RPC_URL !== undefined) target.SOLANA_DEVNET_RPC_URL = env.SOLANA_DEVNET_RPC_URL;
+}
+
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
+  });
+}
+
+function cacheHeaders(cacheStatus: 'hit' | 'stale' | 'miss', edgeSec = 30): Record<string, string> {
+  return {
+    'X-Geiger-Cache': cacheStatus.toUpperCase(),
+    'Cache-Control': `public, max-age=${edgeSec}, s-maxage=${edgeSec}, stale-while-revalidate=300`,
+  };
+}
+
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    syncProcessEnv(env);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (request.method !== 'GET') {
+      return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+
+    try {
+      // Landing status page
+      if (path === '/') {
+        return new Response(LANDING_HTML, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8', ...CORS_HEADERS },
+        });
+      }
+
+      // 1. GET /health
+      if (path === '/health') {
+        return jsonResponse(
+          {
+            ok: true,
+            service: 'geiger-proxy',
+            runtime: 'cloudflare-workers',
+            mode: getConfiguredMode(),
+            cacheEntries: memCache.size,
+            uptimeSec: 1,
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+          },
+          200,
+          { 'Cache-Control': 'no-store' },
+        );
+      }
+
+      // 2. GET /api/token/:mint
+      const tokenMatch = path.match(/^\/api\/token\/([^/]+)$/);
+      if (tokenMatch) {
+        const mint = decodeURIComponent(tokenMatch[1]).trim();
+        if (!isValidSolanaAddress(mint)) {
+          return jsonResponse({ ok: false, error: 'Invalid Solana mint address' }, 400);
+        }
+        return await cachedJson(`token:${mint}`, 30, () => getTokenAudit(mint));
+      }
+
+      // 3. GET /api/pool/:pool/ohlcv
+      const ohlcvMatch = path.match(/^\/api\/pool\/([^/]+)\/ohlcv$/);
+      if (ohlcvMatch) {
+        const pool = decodeURIComponent(ohlcvMatch[1]).trim();
+        if (!isValidSolanaAddress(pool)) {
+          return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
+        }
+        return await cachedJson(`ohlcv:${pool}`, 60, () => getPoolOhlcv(pool));
+      }
+
+      // 4. GET /api/pool/:pool/trades
+      const tradesMatch = path.match(/^\/api\/pool\/([^/]+)\/trades$/);
+      if (tradesMatch) {
+        const pool = decodeURIComponent(tradesMatch[1]).trim();
+        if (!isValidSolanaAddress(pool)) {
+          return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
+        }
+        return await cachedJson(`trades:${pool}`, 25, () => getPoolTrades(pool));
+      }
+
+      // 5. GET /api/radar?tab=trending|new
+      if (path === '/api/radar') {
+        const rawTab = (url.searchParams.get('tab') ?? 'trending').toLowerCase();
+        if (rawTab !== 'trending' && rawTab !== 'new') {
+          return jsonResponse(
+            { ok: false, error: 'Invalid tab parameter; expected trending or new' },
+            400,
+          );
+        }
+        return await cachedJson(`radar:${rawTab}`, 30, () => getRadarPools(rawTab));
+      }
+
+      // 6. GET /api/search?q=<query>
+      if (path === '/api/search') {
+        const rawQuery = (url.searchParams.get('q') ?? '').trim();
+        if (!rawQuery || rawQuery.length > 64) {
+          return jsonResponse({ ok: false, error: 'Query parameter q must be 1-64 characters' }, 400);
+        }
+        return await cachedJson(`search:${rawQuery.toLowerCase()}`, 30, () =>
+          searchSolanaPools(rawQuery),
+        );
+      }
+
+      // 7. GET /api/fx?vs=usd,eur,idr,sgd,jpy
+      if (path === '/api/fx') {
+        const rawVs = url.searchParams.get('vs') ?? 'usd,eur,idr,sgd,jpy';
+        const currencies = rawVs
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => /^[a-z]{3,5}$/.test(s))
+          .slice(0, 10);
+        if (currencies.length === 0) {
+          return jsonResponse({ ok: false, error: 'No valid fiat currency codes provided in vs' }, 400);
+        }
+        const cacheKey = `fx:${[...currencies].sort().join(',')}`;
+        return await cachedJson(cacheKey, 45, () => getFxRates(currencies));
+      }
+
+      // 8. GET /api/wallet/:address/seeker?cluster=devnet|mainnet-beta
+      const walletMatch = path.match(/^\/api\/wallet\/([^/]+)\/seeker$/);
+      if (walletMatch) {
+        const address = decodeURIComponent(walletMatch[1]).trim();
+        if (!isValidSolanaAddress(address)) {
+          return jsonResponse({ ok: false, error: 'Invalid Solana wallet address' }, 400);
+        }
+        const rawCluster = (url.searchParams.get('cluster') ?? 'devnet').toLowerCase();
+        if (rawCluster !== 'devnet' && rawCluster !== 'mainnet-beta') {
+          return jsonResponse(
+            { ok: false, error: 'Invalid cluster; expected devnet or mainnet-beta' },
+            400,
+          );
+        }
+        return await cachedJson(`wallet:${rawCluster}:${address}`, 20, async () => {
+          const status = await getWalletSeekerStatus(address, rawCluster);
+          const mode = getConfiguredMode();
+          return {
+            ok: true as const,
+            source:
+              mode === 'pro'
+                ? ('coingecko-pro' as const)
+                : mode === 'demo'
+                  ? ('coingecko-demo' as const)
+                  : ('coingecko-public' as const),
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+            address,
+            cluster: rawCluster,
+            ...status,
+          };
+        });
+      }
+
+      return jsonResponse({ ok: false, error: 'Not found' }, 404);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Upstream proxy error';
+      return jsonResponse(
+        {
+          ok: false,
+          error: message,
+          attribution: COINGECKO_ATTRIBUTION,
+          fetchedAt: new Date().toISOString(),
+        },
+        502,
+      );
+    }
+  },
+};

@@ -9,7 +9,7 @@ Built for the Long Tail: Seeker Mobile Apps with CoinGecko Data hackathon (CoinG
 ## Release and media links
 
 - Installable Android APK (GitHub Release v1.0.0): https://github.com/akuraposo/geiger-seeker/releases/download/v1.0.0/geiger-seeker-v1.0.0.apk
-- Live Zero-Key CoinGecko Proxy (Public HTTPS): https://geiger-seeker-proxy.netlify.app (`/health`)
+- Live Zero-Key CoinGecko Proxy (Cloudflare Workers HTTPS): https://geiger-seeker-proxy.agoenkcoeg4.workers.dev (`/health`)
 - Demo video (1:35, 1080p): https://youtu.be/mrvGpbRWkeU
 - Solana dApp Store manifest: [`dapp-store/config.yaml`](./dapp-store/config.yaml)
 
@@ -39,7 +39,7 @@ CoinGecko market prices and Solana on-chain DEX feeds supply the data on all fou
 
 An API key bundled inside an Android `.apk` can be extracted from the binary, so GEIGER keeps all credentials on the proxy server:
 
-- The mobile client (`geiger-seeker/`) contains no CoinGecko keys, Pro API URLs, or private RPC credentials. It reads only `EXPO_PUBLIC_PROXY_URL`, which defaults to our live public proxy (`https://geiger-seeker-proxy.netlify.app`) so judges can install the APK and test live data immediately, and can be switched to any local or custom proxy at runtime inside `Vault`.
+- The mobile client (`geiger-seeker/`) contains no CoinGecko keys, Pro API URLs, or private RPC credentials. It reads only `EXPO_PUBLIC_PROXY_URL`, which defaults to our live Cloudflare Workers proxy (`https://geiger-seeker-proxy.agoenkcoeg4.workers.dev`) so judges can install the APK and test live data immediately, and can be switched to any local or custom proxy at runtime inside `Vault`.
 - The backend proxy (`geiger-proxy/`) reads `COINGECKO_API_KEY` from server environment variables.
 - When `COINGECKO_API_KEY` is set, `geiger-proxy` routes requests to CoinGecko Pro/Analyst (`https://pro-api.coingecko.com/api/v3`) or Demo (`https://api.coingecko.com/api/v3`). When no key is configured, or if an upstream request returns `401` or `429`, the proxy falls back to CoinGecko's public on-chain API (`https://api.geckoterminal.com/api/v2`) and public price API (`https://api.coingecko.com/api/v3`).
 - A 25-second in-memory cache with stale-while-revalidate handling absorbs repeated mobile refreshes and Shake-to-Sweep requests so fresh clones and APK installs do not hit `429` rate limits.
