@@ -92,7 +92,7 @@ seeker-coingecko/
 ├── design/                 # Industrial UI design system & screen specs
 ├── scripts/                # Live end-to-end proxy verification script (verify-live-proxy.mjs)
 ├── .env.example            # Workspace environment template (zero secrets committed)
-├── CONTRACT.md             # Shared API & mobile architecture specification
+├── LICENSE                 # MIT license
 └── README.md
 ```
 

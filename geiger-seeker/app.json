@@ -20,7 +20,7 @@
         "android.permission.VIBRATE",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO"],
       "package": "com.geiger.seeker",
       "intentFilters": [
         {
@@ -61,7 +61,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "GEIGER uses the camera to scan Solana token mints and Solana Pay QR codes."
+          "cameraPermission": "GEIGER uses the camera to scan Solana token mints and Solana Pay QR codes.",
+          "recordAudioAndroid": false
         }
       ],
       [

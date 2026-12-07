@@ -23,6 +23,7 @@ export interface SolanaPayPayload {
   recipient: string
   amount: number
   splToken?: string
+  references?: string[]
   label?: string
   message?: string
   memo?: string
@@ -61,7 +62,15 @@ export function parseSolanaPayUri(rawInput: string): SolanaPayPayload | null {
   const parsedAmount = amountRaw ? Number(amountRaw) : 0.01
   const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01
   const splTokenCandidate = params.get('spl-token')?.trim()
-  const splToken = splTokenCandidate && isValidSolanaPublicKey(splTokenCandidate) ? splTokenCandidate : undefined
+  if (splTokenCandidate && !isValidSolanaPublicKey(splTokenCandidate)) {
+    return null
+  }
+  const splToken = splTokenCandidate ? new PublicKey(splTokenCandidate).toBase58() : undefined
+  const references = params
+    .getAll('reference')
+    .map((r) => r.trim())
+    .filter((r) => isValidSolanaPublicKey(r))
+    .map((r) => new PublicKey(r).toBase58())
 
   return {
     kind: 'solana-pay',
@@ -69,6 +78,7 @@ export function parseSolanaPayUri(rawInput: string): SolanaPayPayload | null {
     recipient,
     amount,
     splToken,
+    references: references.length > 0 ? references : undefined,
     label: params.get('label') || undefined,
     message: params.get('message') || undefined,
     memo: params.get('memo') || undefined,
@@ -194,30 +204,47 @@ export async function buildSolanaPayTransaction({
     lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
   })
 
+  const referenceMetas = (payload.references ?? []).map((ref) => ({
+    pubkey: new PublicKey(ref),
+    isSigner: false,
+    isWritable: false,
+  }))
+
   if (payload.splToken) {
     const mintPubkey = new PublicKey(payload.splToken)
-    let decimals = 6
-    let tokenProgramId = TOKEN_PROGRAM_ID
-    try {
-      const parsedMint = await connection.getParsedAccountInfo(mintPubkey)
-      const ownerStr = parsedMint.value?.owner?.toBase58()
-      if (ownerStr === TOKEN_2022_PROGRAM_ID.toBase58()) {
-        tokenProgramId = TOKEN_2022_PROGRAM_ID
-      }
-      const data = parsedMint.value?.data
-      if (data && typeof data === 'object' && 'parsed' in data) {
-        const parsedDecimals = Number((data.parsed as { info?: { decimals?: number } })?.info?.decimals)
-        if (Number.isFinite(parsedDecimals) && parsedDecimals >= 0 && parsedDecimals <= 12) {
-          decimals = parsedDecimals
-        }
-      }
-    } catch {
-      decimals = 6
+    const parsedMint = await connection.getParsedAccountInfo(mintPubkey)
+    const ownerStr = parsedMint.value?.owner?.toBase58()
+    if (ownerStr !== TOKEN_PROGRAM_ID.toBase58() && ownerStr !== TOKEN_2022_PROGRAM_ID.toBase58()) {
+      throw new Error('SPL token mint not found or invalid on the selected Solana cluster.')
     }
+    const tokenProgramId = ownerStr === TOKEN_2022_PROGRAM_ID.toBase58() ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID
+    const data = parsedMint.value?.data
+    const parsedDecimals =
+      data && typeof data === 'object' && 'parsed' in data
+        ? Number((data.parsed as { info?: { decimals?: number } })?.info?.decimals)
+        : NaN
+    if (!Number.isFinite(parsedDecimals) || parsedDecimals < 0 || parsedDecimals > 12) {
+      throw new Error('Unable to read SPL token decimals from on-chain mint account.')
+    }
+    const decimals = parsedDecimals
 
     const senderAta = await getAssociatedTokenAddress(mintPubkey, payer, false, tokenProgramId)
     const recipientAta = await getAssociatedTokenAddress(mintPubkey, recipientPubkey, false, tokenProgramId)
     const rawAmount = BigInt(Math.max(1, Math.round(payload.amount * 10 ** decimals)))
+
+    const transferIx = createTransferCheckedInstruction(
+      senderAta,
+      mintPubkey,
+      recipientAta,
+      payer,
+      rawAmount,
+      decimals,
+      [],
+      tokenProgramId,
+    )
+    if (referenceMetas.length > 0) {
+      transferIx.keys.push(...referenceMetas)
+    }
 
     transaction.add(
       createAssociatedTokenAccountIdempotentInstruction(
@@ -227,26 +254,23 @@ export async function buildSolanaPayTransaction({
         mintPubkey,
         tokenProgramId,
       ),
-      createTransferCheckedInstruction(
-        senderAta,
-        mintPubkey,
-        recipientAta,
-        payer,
-        rawAmount,
-        decimals,
-        [],
-        tokenProgramId,
-      ),
+      transferIx,
     )
   } else {
     const lamports = Math.max(1, Math.round(payload.amount * LAMPORTS_PER_SOL))
-    transaction.add(
-      SystemProgram.transfer({
-        fromPubkey: payer,
-        toPubkey: recipientPubkey,
-        lamports,
-      }),
-    )
+    const solTransferIx = SystemProgram.transfer({
+      fromPubkey: payer,
+      toPubkey: recipientPubkey,
+      lamports,
+    })
+    if (referenceMetas.length > 0) {
+      solTransferIx.keys.push(...referenceMetas)
+    }
+    transaction.add(solTransferIx)
+  }
+
+  if (payload.memo?.trim()) {
+    transaction.add(createMemoInstruction(payer, payload.memo.trim()))
   }
 
   const targetTag = payload.splToken ? payload.splToken : 'SOL'

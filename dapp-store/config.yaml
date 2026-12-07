@@ -5,18 +5,18 @@
 
 publisher:
   name: GEIGER Labs
-  website: https://github.com/geiger-seeker/geiger-seeker
-  email: builders@geiger-seeker.example
-  support_email: support@geiger-seeker.example
+  website: https://github.com/akuraposo/geiger-seeker
+  email: agoenkcoeg4@gmail.com
+  support_email: agoenkcoeg4@gmail.com
 
 app:
   name: GEIGER
   android_package: com.geiger.seeker
   urls:
-    license_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/LICENSE
-    copyright_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/LICENSE
-    privacy_policy_url: https://github.com/geiger-seeker/geiger-seeker/blob/main/PRIVACY.md
-    website: https://github.com/geiger-seeker/geiger-seeker
+    license_url: https://github.com/akuraposo/geiger-seeker/blob/main/LICENSE
+    copyright_url: https://github.com/akuraposo/geiger-seeker/blob/main/LICENSE
+    privacy_policy_url: https://github.com/akuraposo/geiger-seeker/blob/main/PRIVACY.md
+    website: https://github.com/akuraposo/geiger-seeker
   media:
     - purpose: icon
       uri: ./assets/icon-512.png
@@ -54,7 +54,7 @@ release:
   android_details:
     android_package: com.geiger.seeker
     min_sdk: 24
-    target_sdk: 35
+    target_sdk: 36
     version: 1.0.0
     version_code: 1
     permissions:

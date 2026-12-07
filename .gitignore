@@ -33,5 +33,19 @@ Thumbs.db
 # Deploy & video scratch artifacts (keep repo lightweight and secret-free)
 .netlify/
 **/.netlify/
+.wrangler/
+**/.wrangler/
+.dev.vars
+**/.dev.vars
 video/
 tmp-fakewallet/
+
+# Internal sprint & design planning artifacts
+AUDIT_REPORT.md
+RUBRIC.md
+JUDGE_VERDICT.md
+CONCEPT_*.md
+CONTRACT.md
+SOCIAL_POST.md
+DEMO_SCRIPT.md
+design/stitch-export/

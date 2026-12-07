@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { TtlCache } from './cache.js';
 import {
+  UpstreamNotFoundError,
   getConfiguredMode,
   getFxRates,
   getPoolOhlcv,
@@ -222,7 +223,8 @@ export function createApp(): Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Upstream proxy error';
-    res.status(502).json({
+    const status = err instanceof UpstreamNotFoundError ? 404 : 502;
+    res.status(status).json({
       ok: false,
       error: message,
       attribution: COINGECKO_ATTRIBUTION,

@@ -124,9 +124,18 @@ async function fetchJsonWithRetry<T>(
   return { status: 0, data: null };
 }
 
+export class UpstreamNotFoundError extends Error {
+  readonly status = 404;
+  constructor(message: string) {
+    super(message);
+    this.name = 'UpstreamNotFoundError';
+  }
+}
+
 /**
  * Fetches an on-chain endpoint using configured CoinGecko Pro/Demo key when
  * available, automatically falling back to public GeckoTerminal on 401/403/429.
+ * Never falls back on 404 (not found) to avoid cascading rate-limit bursts.
  */
 async function fetchOnchain<T>(path: string): Promise<{ data: T; source: DataSourceMode }> {
   const cfg = getUpstreamConfig();
@@ -134,6 +143,9 @@ async function fetchOnchain<T>(path: string): Promise<{ data: T; source: DataSou
     const primary = await fetchJsonWithRetry<T>(`${cfg.onchainBase}${path}`, cfg.headers);
     if (primary.data !== null) {
       return { data: primary.data, source: cfg.mode };
+    }
+    if (primary.status === 404) {
+      throw new UpstreamNotFoundError('Token or pool not found on CoinGecko Solana index');
     }
   }
 
@@ -143,6 +155,9 @@ async function fetchOnchain<T>(path: string): Promise<{ data: T; source: DataSou
       'User-Agent': 'geiger-proxy/1.0',
     }),
   );
+  if (fallback.status === 404) {
+    throw new UpstreamNotFoundError('Token or pool not found on CoinGecko Solana index');
+  }
   if (fallback.data === null) {
     throw new Error(`CoinGecko/GeckoTerminal onchain request failed (HTTP ${fallback.status || 'network'})`);
   }

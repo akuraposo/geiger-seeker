@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Linking from 'expo-linking'
+import { router } from 'expo-router'
 import React, {
   createContext,
   PropsWithChildren,
@@ -11,7 +12,7 @@ import React, {
   useState,
 } from 'react'
 import { FiatCode, KNOWN_MINTS, RiskLevel } from '@/constants/geiger-theme'
-import { fetchFxRates, fetchProxyHealth, FxResponse, getDefaultProxyUrl } from '@/src/geiger-api'
+import { fetchFxRates, fetchProxyHealth, FxResponse, getDefaultProxyUrl, LIVE_PUBLIC_PROXY_URL } from '@/src/geiger-api'
 import { parseScanInput, SolanaPayPayload } from '@/src/solana-actions'
 
 const STORAGE_KEYS = {
@@ -74,8 +75,8 @@ const DEFAULT_WATCHLIST: SentinelWatchItem[] = [
     mint: KNOWN_MINTS.BONK,
     symbol: 'BONK',
     pairName: 'BONK/SOL',
-    lastPriceUsd: 0.00002418,
-    lastLiquidityUsd: 4_820_000,
+    lastPriceUsd: 0,
+    lastLiquidityUsd: 0,
     lastScore: 18,
     lastLevel: 'CLEAN',
     armedAt: new Date().toISOString(),
@@ -85,8 +86,8 @@ const DEFAULT_WATCHLIST: SentinelWatchItem[] = [
     mint: KNOWN_MINTS.JUP,
     symbol: 'JUP',
     pairName: 'JUP/SOL',
-    lastPriceUsd: 1.0842,
-    lastLiquidityUsd: 4_800_000,
+    lastPriceUsd: 0,
+    lastLiquidityUsd: 0,
     lastScore: 12,
     lastLevel: 'CLEAN',
     armedAt: new Date().toISOString(),
@@ -96,8 +97,8 @@ const DEFAULT_WATCHLIST: SentinelWatchItem[] = [
     mint: KNOWN_MINTS.WIF,
     symbol: 'WIF',
     pairName: 'WIF/USDC',
-    lastPriceUsd: 2.419,
-    lastLiquidityUsd: 12_100_000,
+    lastPriceUsd: 0,
+    lastLiquidityUsd: 0,
     lastScore: 34,
     lastLevel: 'CAUTION',
     armedAt: new Date().toISOString(),
@@ -221,7 +222,15 @@ export function GeigerProvider({ children }: PropsWithChildren) {
           AsyncStorage.getItem(STORAGE_KEYS.alertsToday),
         ])
         if (!mounted) return
-        if (savedProxy && savedProxy.trim()) setProxyUrlState(savedProxy.trim().replace(/\/+$/, ''))
+        if (savedProxy && savedProxy.trim()) {
+          const cleanedProxy = savedProxy.trim().replace(/\/+$/, '')
+          if (cleanedProxy.includes('geiger-seeker-proxy.netlify.app')) {
+            setProxyUrlState(LIVE_PUBLIC_PROXY_URL)
+            AsyncStorage.setItem(STORAGE_KEYS.proxyUrl, LIVE_PUBLIC_PROXY_URL).catch(() => undefined)
+          } else {
+            setProxyUrlState(cleanedProxy)
+          }
+        }
         if (savedFiat && ['USD', 'EUR', 'IDR', 'SGD', 'JPY'].includes(savedFiat)) {
           setFiatState(savedFiat as FiatCode)
         }
@@ -250,16 +259,23 @@ export function GeigerProvider({ children }: PropsWithChildren) {
 
   // Deep link intake (geiger-seeker://scan?mint=... and solana:...)
   useEffect(() => {
-    const handleUrl = (url: string | null) => {
+    const handleUrl = (url: string | null, isWarm: boolean) => {
       if (!url) return
       if (url.startsWith('solana:') || url.includes('mint=') || url.includes('/scan')) {
-        applyScanPayload(url)
+        const res = applyScanPayload(url)
+        if (isWarm && res.ok) {
+          try {
+            router.navigate('/(tabs)')
+          } catch {
+            // Router not ready yet
+          }
+        }
       }
     }
     Linking.getInitialURL()
-      .then((initial) => handleUrl(initial))
+      .then((initial) => handleUrl(initial, false))
       .catch(() => undefined)
-    const sub = Linking.addEventListener('url', (event) => handleUrl(event.url))
+    const sub = Linking.addEventListener('url', (event) => handleUrl(event.url, true))
     return () => {
       sub.remove()
     }

@@ -4,6 +4,7 @@ export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA
 export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 export const SKR_MINT_ADDRESS = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3';
 export const SGT_GROUP_ADDRESS = 'GT22s89nU4iWFkNXj1Bw6uYhJJWDRPpShHt4Bk8f99Te';
+export const SGT_MINT_AUTHORITY = 'GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4';
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -91,45 +92,60 @@ interface TokenAccountEntry {
   };
 }
 
-function getRpcUrl(cluster: 'devnet' | 'mainnet-beta' = 'mainnet-beta'): string {
+function getRpcUrls(cluster: 'devnet' | 'mainnet-beta' = 'mainnet-beta'): string[] {
   if (cluster === 'devnet') {
-    return process.env.SOLANA_DEVNET_RPC_URL?.trim() || 'https://api.devnet.solana.com';
+    const custom = process.env.SOLANA_DEVNET_RPC_URL?.trim();
+    return Array.from(new Set([custom, 'https://api.devnet.solana.com'].filter(Boolean) as string[]));
   }
-  return process.env.SOLANA_RPC_URL?.trim() || 'https://api.mainnet-beta.solana.com';
+  const custom = process.env.SOLANA_RPC_URL?.trim();
+  return Array.from(
+    new Set(
+      [custom, 'https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'].filter(
+        Boolean,
+      ) as string[],
+    ),
+  );
 }
 
 async function rpcCall<T>(
-  rpcUrl: string,
+  cluster: 'devnet' | 'mainnet-beta',
   method: string,
   params: unknown[],
 ): Promise<T | null> {
-  try {
-    const res = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as JsonRpcResponse<T>;
-    if (json.error || json.result === undefined) return null;
-    return json.result;
-  } catch {
-    return null;
+  const urls = getRpcUrls(cluster);
+  for (const rpcUrl of urls) {
+    try {
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as JsonRpcResponse<T>;
+      if (json.error || json.result === undefined) continue;
+      return json.result;
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
-function parseToken2022Extensions(extensions?: ParsedExtension[]): {
+function parseToken2022Extensions(
+  extensions?: ParsedExtension[],
+  mintAuthority?: string | null,
+): {
   permanentDelegateActive: boolean;
   transferFeeBps: number | null;
   sgtMatch: boolean;
 } {
   let permanentDelegateActive = false;
   let transferFeeBps: number | null = null;
-  let sgtMatch = false;
+  let hasSgtGroup = false;
 
   if (!Array.isArray(extensions)) {
-    return { permanentDelegateActive, transferFeeBps, sgtMatch };
+    return { permanentDelegateActive, transferFeeBps, sgtMatch: false };
   }
 
   for (const ext of extensions) {
@@ -154,16 +170,14 @@ function parseToken2022Extensions(extensions?: ParsedExtension[]): {
 
     if (
       (name === 'tokenGroupMember' && state.group === SGT_GROUP_ADDRESS) ||
-      (name === 'groupMemberPointer' && state.groupAddress === SGT_GROUP_ADDRESS) ||
-      (name === 'metadataPointer' && state.metadataAddress === SGT_GROUP_ADDRESS) ||
-      (name === 'tokenMetadata' &&
-        typeof state.name === 'string' &&
-        state.name.toLowerCase().includes('seeker genesis'))
+      (name === 'groupMemberPointer' && state.groupAddress === SGT_GROUP_ADDRESS)
     ) {
-      sgtMatch = true;
+      hasSgtGroup = true;
     }
   }
 
+  // Strictly require both official SGT Token-2022 group AND official SGT mint authority (anti-spoof)
+  const sgtMatch = hasSgtGroup && mintAuthority === SGT_MINT_AUTHORITY;
   return { permanentDelegateActive, transferFeeBps, sgtMatch };
 }
 
@@ -172,14 +186,12 @@ function parseToken2022Extensions(extensions?: ParsedExtension[]): {
  * authorities, Token-2022 risky extensions, and top-10 holder share.
  */
 export async function auditTokenMintRpc(mint: string): Promise<RpcAuditResult> {
-  const rpcUrl = getRpcUrl('mainnet-beta');
-
   const [accountRes, largestRes] = await Promise.all([
-    rpcCall<{ value: MintAccountInfoValue | null }>(rpcUrl, 'getAccountInfo', [
+    rpcCall<{ value: MintAccountInfoValue | null }>('mainnet-beta', 'getAccountInfo', [
       mint,
       { encoding: 'jsonParsed' },
     ]),
-    rpcCall<{ value: LargestAccountEntry[] }>(rpcUrl, 'getTokenLargestAccounts', [mint]),
+    rpcCall<{ value: LargestAccountEntry[] }>('mainnet-beta', 'getTokenLargestAccounts', [mint]),
   ]);
 
   const value = accountRes?.value;
@@ -205,7 +217,7 @@ export async function auditTokenMintRpc(mint: string): Promise<RpcAuditResult> {
       if (typeof info.supply === 'string' && /^\d+$/.test(info.supply)) {
         totalSupply = BigInt(info.supply);
       }
-      const extResult = parseToken2022Extensions(info.extensions);
+      const extResult = parseToken2022Extensions(info.extensions, info.mintAuthority);
       permanentDelegateActive = extResult.permanentDelegateActive;
       transferFeeBps = extResult.transferFeeBps;
     }
@@ -236,8 +248,8 @@ export async function auditTokenMintRpc(mint: string): Promise<RpcAuditResult> {
 }
 
 /**
- * Checks wallet SOL balance, Token-2022 Seeker Genesis Token (SGT) presence,
- * and $SKR SPL token balance on the requested Solana cluster.
+ * Checks wallet SOL balance on the requested cluster, while always querying
+ * mainnet-beta for canonical Seeker Genesis Token (SGT) & $SKR ownership.
  */
 export async function getWalletSeekerStatus(
   address: string,
@@ -248,16 +260,14 @@ export async function getWalletSeekerStatus(
   sgtDetail: string;
   skrBalance: number;
 }> {
-  const rpcUrl = getRpcUrl(cluster);
-
   const [balRes, t22Res, skrRes] = await Promise.all([
-    rpcCall<{ value: number }>(rpcUrl, 'getBalance', [address]),
-    rpcCall<{ value: TokenAccountEntry[] }>(rpcUrl, 'getTokenAccountsByOwner', [
+    rpcCall<{ value: number }>(cluster, 'getBalance', [address]),
+    rpcCall<{ value: TokenAccountEntry[] }>('mainnet-beta', 'getTokenAccountsByOwner', [
       address,
       { programId: TOKEN_2022_PROGRAM_ID },
       { encoding: 'jsonParsed' },
     ]),
-    rpcCall<{ value: TokenAccountEntry[] }>(rpcUrl, 'getTokenAccountsByOwner', [
+    rpcCall<{ value: TokenAccountEntry[] }>('mainnet-beta', 'getTokenAccountsByOwner', [
       address,
       { mint: SKR_MINT_ADDRESS },
       { encoding: 'jsonParsed' },
@@ -276,35 +286,37 @@ export async function getWalletSeekerStatus(
   }
   skrBalance = Number(skrBalance.toFixed(4));
 
-  // Inspect non-zero Token-2022 holdings for SGT group membership
-  const t22Mints = (t22Res?.value ?? [])
-    .filter((entry) => {
-      const amt = entry.account?.data?.parsed?.info?.tokenAmount?.uiAmount;
-      return typeof amt === 'number' && amt >= 1;
-    })
-    .map((entry) => entry.account?.data?.parsed?.info?.mint)
-    .filter((mint): mint is string => typeof mint === 'string' && mint.length > 0)
-    .slice(0, 8);
+  // Inspect ALL non-zero Token-2022 holdings on mainnet-beta using batched getMultipleAccounts
+  const t22Mints = Array.from(
+    new Set(
+      (t22Res?.value ?? [])
+        .filter((entry) => {
+          const amt = entry.account?.data?.parsed?.info?.tokenAmount?.uiAmount;
+          return typeof amt === 'number' && amt >= 1;
+        })
+        .map((entry) => entry.account?.data?.parsed?.info?.mint)
+        .filter((mint): mint is string => typeof mint === 'string' && mint.length > 0),
+    ),
+  );
 
   let sgtVerified = false;
-  let sgtDetail = 'No SGT Token-2022 detected (Emulator / Non-SGT Preview Mode)';
+  let sgtDetail = 'No SGT Token-2022 detected on Mainnet (Emulator / Non-SGT Preview Mode)';
 
-  if (t22Mints.length > 0) {
-    const mintInfos = await Promise.all(
-      t22Mints.map((mint) =>
-        rpcCall<{ value: MintAccountInfoValue | null }>(rpcUrl, 'getAccountInfo', [
-          mint,
-          { encoding: 'jsonParsed' },
-        ]).then((res) => ({ mint, res })),
-      ),
+  for (let i = 0; i < t22Mints.length && !sgtVerified; i += 50) {
+    const batch = t22Mints.slice(i, i + 50);
+    const multiRes = await rpcCall<{ value: Array<MintAccountInfoValue | null> }>(
+      'mainnet-beta',
+      'getMultipleAccounts',
+      [batch, { encoding: 'jsonParsed' }],
     );
-
-    for (const { mint, res } of mintInfos) {
-      const exts = res?.value?.data?.parsed?.info?.extensions;
-      const parsed = parseToken2022Extensions(exts);
+    const accounts = multiRes?.value ?? [];
+    for (let j = 0; j < accounts.length; j += 1) {
+      const info = accounts[j]?.data?.parsed?.info;
+      const parsed = parseToken2022Extensions(info?.extensions, info?.mintAuthority);
       if (parsed.sgtMatch) {
+        const mint = batch[j];
         sgtVerified = true;
-        sgtDetail = `Seeker Genesis Token verified (Mint ${mint.slice(0, 6)}...${mint.slice(-4)})`;
+        sgtDetail = `Seeker Genesis Token verified on Mainnet (Mint ${mint.slice(0, 6)}...${mint.slice(-4)})`;
         break;
       }
     }

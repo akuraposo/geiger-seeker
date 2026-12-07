@@ -6,6 +6,7 @@ import {
   getRadarPools,
   getTokenAudit,
   searchSolanaPools,
+  UpstreamNotFoundError,
 } from './coingecko.js';
 import { getWalletSeekerStatus, isValidSolanaAddress } from './solanaRpc.js';
 import { COINGECKO_ATTRIBUTION } from './types.js';
@@ -19,28 +20,24 @@ export interface WorkerEnv {
   STALE_TTL_MS?: string;
 }
 
-const memCache = new Map<string, { value: unknown; storedAt: number }>();
+interface CfExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
 
-async function cachedJson<T>(
-  key: string,
-  edgeSec: number,
-  fetcher: () => Promise<T>,
-): Promise<Response> {
-  const now = Date.now();
-  const hit = memCache.get(key);
-  if (hit && now - hit.storedAt <= edgeSec * 1000) {
-    return jsonResponse(hit.value, 200, cacheHeaders('hit', edgeSec));
+interface CfCacheStorage {
+  default: Cache;
+}
+
+const MAX_MEM_ENTRIES = 200;
+const memCache = new Map<string, { value: unknown; storedAt: number }>();
+let firstRequestAtMs = 0;
+
+function setBoundedMemCache(key: string, value: unknown): void {
+  if (memCache.size >= MAX_MEM_ENTRIES) {
+    const oldest = memCache.keys().next().value;
+    if (oldest !== undefined) memCache.delete(oldest);
   }
-  try {
-    const fresh = await fetcher();
-    memCache.set(key, { value: fresh, storedAt: Date.now() });
-    return jsonResponse(fresh, 200, cacheHeaders('miss', edgeSec));
-  } catch (err) {
-    if (hit && now - hit.storedAt <= 900_000) {
-      return jsonResponse(hit.value, 200, cacheHeaders('stale', edgeSec));
-    }
-    throw err;
-  }
+  memCache.set(key, { value, storedAt: Date.now() });
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -117,9 +114,65 @@ function cacheHeaders(cacheStatus: 'hit' | 'stale' | 'miss', edgeSec = 30): Reco
   };
 }
 
+async function cachedEdgeJson<T>(
+  request: Request,
+  ctx: CfExecutionContext | undefined,
+  key: string,
+  edgeSec: number,
+  fetcher: () => Promise<T>,
+  shouldCache: (val: T) => boolean = () => true,
+): Promise<Response> {
+  // 1. Check Cloudflare global Edge Cache (caches.default) first
+  const edgeCache = (globalThis as unknown as { caches?: CfCacheStorage }).caches?.default;
+  const cacheReq = new Request(request.url, { method: 'GET' });
+  if (edgeCache) {
+    const edgeHit = await edgeCache.match(cacheReq);
+    if (edgeHit) {
+      const headers = new Headers(edgeHit.headers);
+      headers.set('X-Geiger-Cache', 'HIT');
+      return new Response(edgeHit.body, { status: edgeHit.status, headers });
+    }
+  }
+
+  // 2. Check bounded isolate memory cache
+  const now = Date.now();
+  const memHit = memCache.get(key);
+  if (memHit && now - memHit.storedAt <= edgeSec * 1000) {
+    return jsonResponse(memHit.value, 200, cacheHeaders('hit', edgeSec));
+  }
+
+  // 3. Fetch fresh upstream data
+  try {
+    const fresh = await fetcher();
+    const allowCache = shouldCache(fresh);
+    const res = jsonResponse(
+      fresh,
+      200,
+      allowCache ? cacheHeaders('miss', edgeSec) : { 'X-Geiger-Cache': 'BYPASS', 'Cache-Control': 'no-store' },
+    );
+
+    if (allowCache) {
+      setBoundedMemCache(key, fresh);
+      if (edgeCache) {
+        const putPromise = edgeCache.put(cacheReq, res.clone());
+        if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+        else await putPromise;
+      }
+    }
+    return res;
+  } catch (err) {
+    if (err instanceof UpstreamNotFoundError) throw err;
+    if (memHit && now - memHit.storedAt <= 900_000) {
+      return jsonResponse(memHit.value, 200, cacheHeaders('stale', edgeSec));
+    }
+    throw err;
+  }
+}
+
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx?: CfExecutionContext): Promise<Response> {
     syncProcessEnv(env);
+    if (firstRequestAtMs === 0) firstRequestAtMs = Date.now();
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -132,7 +185,6 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     try {
-      // Landing status page
       if (path === '/') {
         return new Response(LANDING_HTML, {
           status: 200,
@@ -149,7 +201,7 @@ export default {
             runtime: 'cloudflare-workers',
             mode: getConfiguredMode(),
             cacheEntries: memCache.size,
-            uptimeSec: 1,
+            uptimeSec: Math.max(0, Math.floor((Date.now() - firstRequestAtMs) / 1000)),
             attribution: COINGECKO_ATTRIBUTION,
             fetchedAt: new Date().toISOString(),
           },
@@ -158,14 +210,21 @@ export default {
         );
       }
 
-      // 2. GET /api/token/:mint
+      // 2. GET /api/token/:mint (skip caching if Solana RPC returned unknown to avoid 429 cache poisoning)
       const tokenMatch = path.match(/^\/api\/token\/([^/]+)$/);
       if (tokenMatch) {
         const mint = decodeURIComponent(tokenMatch[1]).trim();
         if (!isValidSolanaAddress(mint)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana mint address' }, 400);
         }
-        return await cachedJson(`token:${mint}`, 30, () => getTokenAudit(mint));
+        return await cachedEdgeJson(
+          request,
+          ctx,
+          `token:${mint}`,
+          30,
+          () => getTokenAudit(mint),
+          (val) => val.rpcAudit.tokenProgram !== 'unknown',
+        );
       }
 
       // 3. GET /api/pool/:pool/ohlcv
@@ -175,7 +234,7 @@ export default {
         if (!isValidSolanaAddress(pool)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
         }
-        return await cachedJson(`ohlcv:${pool}`, 60, () => getPoolOhlcv(pool));
+        return await cachedEdgeJson(request, ctx, `ohlcv:${pool}`, 60, () => getPoolOhlcv(pool));
       }
 
       // 4. GET /api/pool/:pool/trades
@@ -185,7 +244,7 @@ export default {
         if (!isValidSolanaAddress(pool)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
         }
-        return await cachedJson(`trades:${pool}`, 25, () => getPoolTrades(pool));
+        return await cachedEdgeJson(request, ctx, `trades:${pool}`, 25, () => getPoolTrades(pool));
       }
 
       // 5. GET /api/radar?tab=trending|new
@@ -197,7 +256,9 @@ export default {
             400,
           );
         }
-        return await cachedJson(`radar:${rawTab}`, 30, () => getRadarPools(rawTab));
+        return await cachedEdgeJson(request, ctx, `radar:${rawTab}`, 30, () =>
+          getRadarPools(rawTab),
+        );
       }
 
       // 6. GET /api/search?q=<query>
@@ -206,7 +267,7 @@ export default {
         if (!rawQuery || rawQuery.length > 64) {
           return jsonResponse({ ok: false, error: 'Query parameter q must be 1-64 characters' }, 400);
         }
-        return await cachedJson(`search:${rawQuery.toLowerCase()}`, 30, () =>
+        return await cachedEdgeJson(request, ctx, `search:${rawQuery.toLowerCase()}`, 30, () =>
           searchSolanaPools(rawQuery),
         );
       }
@@ -223,7 +284,7 @@ export default {
           return jsonResponse({ ok: false, error: 'No valid fiat currency codes provided in vs' }, 400);
         }
         const cacheKey = `fx:${[...currencies].sort().join(',')}`;
-        return await cachedJson(cacheKey, 45, () => getFxRates(currencies));
+        return await cachedEdgeJson(request, ctx, cacheKey, 45, () => getFxRates(currencies));
       }
 
       // 8. GET /api/wallet/:address/seeker?cluster=devnet|mainnet-beta
@@ -240,7 +301,7 @@ export default {
             400,
           );
         }
-        return await cachedJson(`wallet:${rawCluster}:${address}`, 20, async () => {
+        return await cachedEdgeJson(request, ctx, `wallet:${rawCluster}:${address}`, 20, async () => {
           const status = await getWalletSeekerStatus(address, rawCluster);
           const mode = getConfiguredMode();
           return {
@@ -262,6 +323,17 @@ export default {
 
       return jsonResponse({ ok: false, error: 'Not found' }, 404);
     } catch (err) {
+      if (err instanceof UpstreamNotFoundError) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: err.message,
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+          },
+          404,
+        );
+      }
       const message = err instanceof Error ? err.message : 'Upstream proxy error';
       return jsonResponse(
         {

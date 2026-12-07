@@ -22,7 +22,7 @@ import { useCluster } from '@/components/cluster/cluster-provider'
 import { CoinGeckoFooter } from '@/components/geiger/CoinGeckoFooter'
 import { GeigerSignalMark, INSTRUMENT_MAX_WIDTH, LedDot } from '@/components/geiger/HardwarePrimitives'
 import { FIAT_ORDER, formatFiatValue, GEIGER, getRiskColor, TABULAR_NUMS, truncateMint } from '@/constants/geiger-theme'
-import { fetchSeekerWallet, SeekerWalletResponse } from '@/src/geiger-api'
+import { fetchSeekerWallet, getDefaultProxyUrl, SeekerWalletResponse } from '@/src/geiger-api'
 import { GeigerReceipt, useGeigerStore } from '@/src/geiger-store'
 import { triggerKeycapClick, triggerStampConfirm } from '@/src/haptics'
 import { requestDevnetAirdrop } from '@/src/solana-actions'
@@ -182,6 +182,24 @@ export default function VaultScreen() {
         ok ? 'PROXY CONNECTED' : 'PROXY UNREACHABLE',
         ok ? `Verified live CoinGecko proxy at ${target}` : `Could not reach ${target}/health`,
         ok ? 'clean' : 'hazard',
+      )
+    } finally {
+      setPinging(false)
+    }
+  }
+
+  const handleResetProxy = async () => {
+    triggerKeycapClick()
+    setPinging(true)
+    try {
+      const fallback = getDefaultProxyUrl()
+      await setProxyUrl(fallback)
+      setProxyDraft(null)
+      const ok = await pingProxy(fallback)
+      showToast(
+        ok ? 'DEFAULT PROXY RESTORED' : 'DEFAULT PROXY OFFLINE',
+        ok ? `Connected to ${fallback}` : `Could not reach ${fallback}/health`,
+        ok ? 'clean' : 'caution',
       )
     } finally {
       setPinging(false)
@@ -416,12 +434,15 @@ export default function VaultScreen() {
             <TextInput
               value={proxyInput}
               onChangeText={setProxyDraft}
-              placeholder="http://10.0.2.2:8787"
+              placeholder="https://geiger-seeker-proxy.agoenkcoeg4.workers.dev"
               placeholderTextColor={GEIGER.inkMuted}
               autoCapitalize="none"
               autoCorrect={false}
               style={[TABULAR_NUMS, styles.proxyInput]}
             />
+            <Pressable onPress={handleResetProxy} disabled={pinging} style={styles.proxyResetBtn}>
+              <Text style={[TABULAR_NUMS, styles.proxyResetText]}>DEFAULT</Text>
+            </Pressable>
             <Pressable onPress={handleSaveProxy} disabled={pinging} style={styles.proxySaveBtn}>
               {pinging ? (
                 <ActivityIndicator color={GEIGER.inkOledPrimary} size="small" />
@@ -815,6 +836,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 11,
     color: GEIGER.inkPrimary,
+  },
+  proxyResetBtn: {
+    backgroundColor: GEIGER.bgChassis,
+    borderWidth: 1,
+    borderColor: GEIGER.borderChassis,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+  },
+  proxyResetText: {
+    color: GEIGER.inkPrimary,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
   proxySaveBtn: {
     backgroundColor: GEIGER.bgOled,

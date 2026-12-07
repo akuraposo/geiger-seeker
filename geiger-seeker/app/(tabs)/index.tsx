@@ -501,7 +501,9 @@ export default function ReticleScreen() {
 
   const mintSafe = audit?.rpcAudit.mintAuthorityActive === false
   const freezeSafe = audit?.rpcAudit.freezeAuthorityActive === false
-  const token2022Safe = !audit?.rpcAudit.permanentDelegateActive && (audit?.rpcAudit.transferFeeBps ?? 0) === 0
+  const token2022Unknown = !audit || audit.rpcAudit.tokenProgram === 'unknown'
+  const token2022Safe =
+    !token2022Unknown && !audit.rpcAudit.permanentDelegateActive && (audit.rpcAudit.transferFeeBps ?? 0) === 0
 
   const payUnitUsd = activePayRequest
     ? activePayRequest.splToken
@@ -814,9 +816,9 @@ export default function ReticleScreen() {
           />
           <AuthorityCell
             label="TOKEN-2022"
-            status={token2022Safe ? 'SAFE' : 'FLAGGED'}
+            status={token2022Unknown ? 'UNKNOWN' : token2022Safe ? 'SAFE' : 'FLAGGED'}
             ok={token2022Safe}
-            unknown={!audit}
+            unknown={token2022Unknown}
           />
         </View>
 
