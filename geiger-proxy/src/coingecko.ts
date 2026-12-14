@@ -1,5 +1,5 @@
 import { computePoolQuickRadiation, computeRadiationScore } from './radiation.js';
-import { auditTokenMintRpc, SKR_MINT_ADDRESS } from './solanaRpc.js';
+import { auditTokenMintRpc, getWalletTokenHoldingsRpc, SKR_MINT_ADDRESS } from './solanaRpc.js';
 import {
   COINGECKO_ATTRIBUTION,
   type DataSourceMode,
@@ -580,14 +580,89 @@ export async function getPoolTrades(pool: string): Promise<{
   };
 }
 
-export async function getRadarPools(tab: 'trending' | 'new'): Promise<{
+const RWA_SOLANA_MINTS = [
+  'A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6', // Ondo USDY (Tokenized US Treasuries)
+  '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo', // PayPal PYUSD (Token-2022 Fiat Stable)
+  'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr', // Circle EURC (Tokenized Euro)
+  'USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA', // Sky USDS
+  '9zNQRsGLjNKwCUU5Gq5LR8beUCPzQMVMqKAi3SSZh54u', // FDUSD
+  'jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v', // JupSOL Yield-Bearing LST
+];
+
+interface GtMultiTokensResponse {
+  data?: Array<{
+    id?: string;
+    attributes?: {
+      address?: string;
+      symbol?: string;
+      name?: string;
+      price_usd?: string | number | null;
+      volume_usd?: { h24?: string | number | null };
+    };
+    relationships?: {
+      top_pools?: { data?: Array<{ id?: string }> };
+    };
+  }>;
+  included?: GtPoolRecord[];
+}
+
+export async function getRadarPools(tab: 'trending' | 'new' | 'rwa'): Promise<{
   ok: true;
-  tab: 'trending' | 'new';
+  tab: 'trending' | 'new' | 'rwa';
   pools: RadarPoolItem[];
   source: DataSourceMode;
   attribution: typeof COINGECKO_ATTRIBUTION;
   fetchedAt: string;
 }> {
+  if (tab === 'rwa') {
+    const res = await fetchOnchain<GtMultiTokensResponse>(
+      `/networks/solana/tokens/multi/${RWA_SOLANA_MINTS.join(',')}?include=top_pools`,
+    );
+    const poolById = new Map<string, GtPoolRecord>();
+    for (const p of res.data.included ?? []) {
+      if (p.id) poolById.set(p.id, p);
+    }
+    const pools: RadarPoolItem[] = [];
+    for (const tok of res.data.data ?? []) {
+      const mint = tok.attributes?.address;
+      if (!mint) continue;
+      const topPoolId = tok.relationships?.top_pools?.data?.[0]?.id;
+      const rawPool = topPoolId ? poolById.get(topPoolId) : undefined;
+      const attr = rawPool?.attributes;
+      const reserveUsd = toNum(attr?.reserve_in_usd, 0);
+      const ageHours = computeAgeHours(attr?.pool_created_at);
+      const buys1h = toNum(attr?.transactions?.h1?.buys, 0);
+      const sells1h = toNum(attr?.transactions?.h1?.sells, 0);
+      const total1h = buys1h + sells1h;
+      const sellPressurePct = total1h > 0 ? Math.round((sells1h / total1h) * 100) : 0;
+      const quick = computePoolQuickRadiation({ reserveUsd, ageHours, buys1h, sells1h });
+      pools.push({
+        score: quick.score,
+        level: quick.level,
+        mint,
+        symbol: (tok.attributes?.symbol || mint.slice(0, 6)).toUpperCase(),
+        name: attr?.name || `${(tok.attributes?.symbol || 'RWA').toUpperCase()} / USDC`,
+        poolAddress: attr?.address || mint,
+        dex: rawPool?.relationships?.dex?.data?.id ?? 'solana-rwa',
+        priceUsd: toNum(tok.attributes?.price_usd, 0),
+        priceChange24h: toNum(attr?.price_change_percentage?.h24, 0),
+        reserveUsd,
+        ageHours,
+        buys1h,
+        sells1h,
+        sellPressurePct,
+      });
+    }
+    return {
+      ok: true,
+      tab,
+      pools,
+      source: res.source,
+      attribution: COINGECKO_ATTRIBUTION,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
   const endpoint =
     tab === 'new' ? '/networks/solana/new_pools' : '/networks/solana/trending_pools';
   const res = await fetchOnchain<GtPoolsListResponse>(endpoint);
@@ -601,6 +676,134 @@ export async function getRadarPools(tab: 'trending' | 'new'): Promise<{
     tab,
     pools,
     source: res.source,
+    attribution: COINGECKO_ATTRIBUTION,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+export interface WalletHoldingAuditItem {
+  mint: string;
+  symbol: string;
+  name: string;
+  balance: number;
+  priceUsd: number;
+  valueUsd: number;
+  reserveUsd: number;
+  score: number;
+  level: 'CLEAN' | 'CAUTION' | 'HAZARD';
+  tokenProgram: 'spl-token' | 'token-2022';
+  indexed: boolean;
+}
+
+export async function getWalletHoldingsAudit(
+  address: string,
+  cluster: 'devnet' | 'mainnet-beta',
+): Promise<{
+  ok: true;
+  address: string;
+  cluster: 'devnet' | 'mainnet-beta';
+  holdings: WalletHoldingAuditItem[];
+  summary: { total: number; clean: number; caution: number; hazard: number };
+  source: DataSourceMode;
+  attribution: typeof COINGECKO_ATTRIBUTION;
+  fetchedAt: string;
+}> {
+  const rawHoldings = await getWalletTokenHoldingsRpc(address, cluster);
+  if (rawHoldings.length === 0) {
+    const mode = getConfiguredMode();
+    return {
+      ok: true,
+      address,
+      cluster,
+      holdings: [],
+      summary: { total: 0, clean: 0, caution: 0, hazard: 0 },
+      source:
+        mode === 'pro' ? 'coingecko-pro' : mode === 'demo' ? 'coingecko-demo' : 'coingecko-public',
+      attribution: COINGECKO_ATTRIBUTION,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  let source: DataSourceMode = 'coingecko-public';
+  const tokenByMint = new Map<string, { symbol: string; name: string; priceUsd: number; poolId?: string }>();
+  const poolById = new Map<string, GtPoolRecord>();
+
+  try {
+    const mintsCsv = rawHoldings.map((h) => h.mint).join(',');
+    const multiRes = await fetchOnchain<GtMultiTokensResponse>(
+      `/networks/solana/tokens/multi/${mintsCsv}?include=top_pools`,
+    );
+    source = multiRes.source;
+    for (const p of multiRes.data.included ?? []) {
+      if (p.id) poolById.set(p.id, p);
+    }
+    for (const t of multiRes.data.data ?? []) {
+      const m = t.attributes?.address;
+      if (!m) continue;
+      tokenByMint.set(m, {
+        symbol: (t.attributes?.symbol || m.slice(0, 6)).toUpperCase(),
+        name: t.attributes?.name || 'Solana Token',
+        priceUsd: toNum(t.attributes?.price_usd, 0),
+        poolId: t.relationships?.top_pools?.data?.[0]?.id,
+      });
+    }
+  } catch {
+    // Proceed with unindexed flags if CoinGecko multi-token lookup fails
+  }
+
+  const holdings: WalletHoldingAuditItem[] = rawHoldings.map((h) => {
+    const meta = tokenByMint.get(h.mint);
+    if (!meta) {
+      return {
+        mint: h.mint,
+        symbol: h.mint.slice(0, 5).toUpperCase(),
+        name: 'Unindexed / Dust Token',
+        balance: Number(h.balance.toFixed(4)),
+        priceUsd: 0,
+        valueUsd: 0,
+        reserveUsd: 0,
+        score: 75,
+        level: 'HAZARD',
+        tokenProgram: h.tokenProgram,
+        indexed: false,
+      };
+    }
+    const pool = meta.poolId ? poolById.get(meta.poolId) : undefined;
+    const reserveUsd = toNum(pool?.attributes?.reserve_in_usd, 0);
+    const ageHours = computeAgeHours(pool?.attributes?.pool_created_at);
+    const buys1h = toNum(pool?.attributes?.transactions?.h1?.buys, 0);
+    const sells1h = toNum(pool?.attributes?.transactions?.h1?.sells, 0);
+    const quick = computePoolQuickRadiation({ reserveUsd, ageHours, buys1h, sells1h });
+    return {
+      mint: h.mint,
+      symbol: meta.symbol,
+      name: meta.name,
+      balance: Number(h.balance.toFixed(4)),
+      priceUsd: meta.priceUsd,
+      valueUsd: Number((h.balance * meta.priceUsd).toFixed(2)),
+      reserveUsd,
+      score: quick.score,
+      level: quick.level,
+      tokenProgram: h.tokenProgram,
+      indexed: true,
+    };
+  });
+
+  holdings.sort((a, b) => b.valueUsd - a.valueUsd || b.score - a.score);
+  const summary = {
+    total: holdings.length,
+    clean: holdings.filter((h) => h.level === 'CLEAN').length,
+    caution: holdings.filter((h) => h.level === 'CAUTION').length,
+    hazard: holdings.filter((h) => h.level === 'HAZARD').length,
+  };
+
+  return {
+    ok: true,
+    address,
+    cluster,
+    holdings,
+    summary,
+    source,
     attribution: COINGECKO_ATTRIBUTION,
     fetchedAt: new Date().toISOString(),
   };

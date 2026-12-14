@@ -327,3 +327,74 @@ export async function getWalletSeekerStatus(
 
   return { solBalance, sgtVerified, sgtDetail, skrBalance, rpcDegraded };
 }
+
+/**
+ * Lightweight read-only blockhash relay so mobile clients on Mainnet do not get
+ * blocked (HTTP 403/429) by api.mainnet-beta.solana.com before MWA signing.
+ */
+export async function getLatestBlockhashRpc(
+  cluster: 'devnet' | 'mainnet-beta',
+): Promise<{ blockhash: string; lastValidBlockHeight: number; minContextSlot: number } | null> {
+  const res = await rpcCall<{
+    context?: { slot?: number };
+    value?: { blockhash?: string; lastValidBlockHeight?: number };
+  }>(cluster, 'getLatestBlockhash', [{ commitment: 'confirmed' }]);
+
+  const blockhash = res?.value?.blockhash;
+  const lastValidBlockHeight = res?.value?.lastValidBlockHeight;
+  if (!blockhash || typeof lastValidBlockHeight !== 'number') return null;
+  return {
+    blockhash,
+    lastValidBlockHeight,
+    minContextSlot: typeof res?.context?.slot === 'number' ? res.context.slot : 0,
+  };
+}
+
+export interface WalletRawHolding {
+  mint: string;
+  balance: number;
+  decimals: number;
+  tokenProgram: 'spl-token' | 'token-2022';
+}
+
+/**
+ * Lists non-zero fungible SPL & Token-2022 token balances for a wallet (excludes 0-decimal NFTs).
+ */
+export async function getWalletTokenHoldingsRpc(
+  address: string,
+  cluster: 'devnet' | 'mainnet-beta',
+): Promise<WalletRawHolding[]> {
+  const [splRes, t22Res] = await Promise.all([
+    rpcCall<{ value: TokenAccountEntry[] }>(cluster, 'getTokenAccountsByOwner', [
+      address,
+      { programId: SPL_TOKEN_PROGRAM_ID },
+      { encoding: 'jsonParsed' },
+    ]),
+    rpcCall<{ value: TokenAccountEntry[] }>(cluster, 'getTokenAccountsByOwner', [
+      address,
+      { programId: TOKEN_2022_PROGRAM_ID },
+      { encoding: 'jsonParsed' },
+    ]),
+  ]);
+
+  const map = new Map<string, WalletRawHolding>();
+  const ingest = (entries: TokenAccountEntry[], program: 'spl-token' | 'token-2022') => {
+    for (const entry of entries) {
+      const info = entry.account?.data?.parsed?.info;
+      const mint = info?.mint;
+      const decimals = info?.tokenAmount?.decimals ?? 0;
+      const uiAmount = info?.tokenAmount?.uiAmount ?? 0;
+      if (!mint || !Number.isFinite(uiAmount) || uiAmount <= 0 || decimals === 0) continue;
+      const prev = map.get(mint);
+      if (prev) {
+        prev.balance += uiAmount;
+      } else {
+        map.set(mint, { mint, balance: uiAmount, decimals, tokenProgram: program });
+      }
+    }
+  };
+
+  ingest(splRes?.value ?? [], 'spl-token');
+  ingest(t22Res?.value ?? [], 'token-2022');
+  return Array.from(map.values()).slice(0, 12);
+}

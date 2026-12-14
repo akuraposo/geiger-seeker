@@ -9,7 +9,7 @@ import { GeigerSignalMark, INSTRUMENT_MAX_WIDTH, RiskBadge } from '@/components/
 import {
   FIAT_ORDER,
   formatAgeHours,
-  formatCompactUsd,
+  formatCompactFiat,
   formatDeltaPct,
   formatPrice,
   GEIGER,
@@ -25,7 +25,7 @@ export default function RadarScreen() {
   const router = useRouter()
   const { proxyUrl, fx, refreshFx, fiat, setFiat, fiatRate, setActiveMint, showToast } = useGeigerStore()
 
-  const [tab, setTab] = useState<'trending' | 'new'>('trending')
+  const [tab, setTab] = useState<'trending' | 'new' | 'rwa'>('trending')
   const [query, setQuery] = useState('')
   const [pools, setPools] = useState<RadarPoolItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -35,7 +35,7 @@ export default function RadarScreen() {
   const loadReqIdRef = useRef<number>(0)
 
   const loadPools = useCallback(
-    async (activeTab: 'trending' | 'new', searchStr = '', withPulse = false) => {
+    async (activeTab: 'trending' | 'new' | 'rwa', searchStr = '', withPulse = false) => {
       const reqId = ++loadReqIdRef.current
       setLoading(true)
       setSweepStatus('SWEEPING')
@@ -272,6 +272,21 @@ export default function RadarScreen() {
               NEW POOLS
             </Text>
           </Pressable>
+          <Pressable
+            onPress={() => {
+              triggerKeycapClick()
+              setQuery('')
+              setTab('rwa')
+            }}
+            style={[styles.segmentBtn, tab === 'rwa' && styles.segmentBtnActive]}
+          >
+            <Text
+              style={[TABULAR_NUMS, styles.segmentText, tab === 'rwa' && styles.segmentTextActive]}
+              numberOfLines={1}
+            >
+              RWA
+            </Text>
+          </Pressable>
         </View>
 
         {/* Offline / Error Banner */}
@@ -324,7 +339,7 @@ export default function RadarScreen() {
 
               <View style={styles.poolMidRow}>
                 <Text style={[TABULAR_NUMS, styles.poolMeta]} numberOfLines={1}>
-                  LIQ {formatCompactUsd(pool.reserveUsd)} · AGE {formatAgeHours(pool.ageHours)}
+                  LIQ {formatCompactFiat(pool.reserveUsd, fiat, fiatRate)} · AGE {formatAgeHours(pool.ageHours)}
                 </Text>
                 <RiskBadge level={pool.level} score={pool.score} />
               </View>

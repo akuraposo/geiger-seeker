@@ -89,7 +89,8 @@
       ],
       "expo-status-bar",
       "expo-web-browser",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withGeigerHardware"
     ],
     "experiments": {
       "reactCompiler": true,

@@ -22,6 +22,14 @@ export async function createTransaction({
   latestBlockhash: { blockhash: string; lastValidBlockHeight: number }
   minContextSlot: number
 }> {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error('Transfer amount must be a positive number.')
+  }
+  const lamports = Math.round(amount * LAMPORTS_PER_SOL)
+  if (!Number.isSafeInteger(lamports) || lamports <= 0) {
+    throw new Error('Transfer amount is out of valid lamport range.')
+  }
+
   // Get the latest blockhash and slot to use in our transaction
   const {
     context: { slot: minContextSlot },
@@ -33,7 +41,7 @@ export async function createTransaction({
     SystemProgram.transfer({
       fromPubkey: address,
       toPubkey: destination,
-      lamports: amount * LAMPORTS_PER_SOL,
+      lamports,
     }),
   ]
 

@@ -14,7 +14,7 @@ import { CoinGeckoFooter } from '@/components/geiger/CoinGeckoFooter'
 import { GeigerSignalMark, INSTRUMENT_MAX_WIDTH, LedDot, RiskBadge } from '@/components/geiger/HardwarePrimitives'
 import { formatPrice, GEIGER, KNOWN_MINTS, TABULAR_NUMS } from '@/constants/geiger-theme'
 import { fetchTokenAudit } from '@/src/geiger-api'
-import { SentinelThresholds, SentinelWatchItem, useGeigerStore } from '@/src/geiger-store'
+import { FREE_WATCHLIST_LIMIT, SentinelThresholds, SentinelWatchItem, useGeigerStore } from '@/src/geiger-store'
 import { triggerKeycapClick, triggerRadiationHaptic } from '@/src/haptics'
 
 function formatUtcClock(date: Date): string {
@@ -36,6 +36,7 @@ export default function SentinelScreen() {
     fiat,
     fiatRate,
     setActiveMint,
+    hasSgtPerks,
     showToast,
   } = useGeigerStore()
 
@@ -226,7 +227,7 @@ export default function SentinelScreen() {
           <View style={styles.armedPill}>
             <LedDot color={watchlist.length > 0 ? GEIGER.ledClean : GEIGER.inkMuted} size={6} />
             <Text style={[TABULAR_NUMS, styles.armedPillText]} numberOfLines={1}>
-              {watchlist.length} ARMED
+              {hasSgtPerks ? `${watchlist.length} · SGT PRO` : `${watchlist.length}/${FREE_WATCHLIST_LIMIT} ARMED`}
             </Text>
           </View>
         </View>

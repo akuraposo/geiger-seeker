@@ -1,10 +1,13 @@
+import { Buffer } from 'buffer'
 import Clipboard from '@react-native-clipboard/clipboard'
+import { VersionedTransaction } from '@solana/web3.js'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { BarcodeScanningResult, CameraView, useCameraPermissions } from 'expo-camera'
 import { useRouter } from 'expo-router'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -36,16 +39,20 @@ import {
   truncateMint,
 } from '@/constants/geiger-theme'
 import {
+  fetchJupiterSwapTx,
   fetchPoolOhlcv,
   fetchPoolTrades,
   fetchRadarPools,
   fetchSeekerWallet,
+  fetchSwapQuote,
   fetchTokenAudit,
   OhlcvCandle,
   PoolTrade,
   RadarPoolItem,
+  SwapQuoteResponse,
   TokenAuditResponse,
 } from '@/src/geiger-api'
+import { playGeigerAudio, syncHomeScreenWidget } from '@/src/geiger-native'
 import { useGeigerStore } from '@/src/geiger-store'
 import { triggerHoldTick, triggerKeycapClick, triggerRadiationHaptic, triggerStampConfirm } from '@/src/haptics'
 import { buildAuditMemoTransaction, buildSolanaPayTransaction } from '@/src/solana-actions'
@@ -90,12 +97,21 @@ export default function ReticleScreen() {
     armToken,
     disarmToken,
     addReceipt,
+    audioEnabled,
     showToast,
   } = useGeigerStore()
 
   const [audit, setAudit] = useState<TokenAuditResponse | null>(null)
   const [candles, setCandles] = useState<OhlcvCandle[]>([])
   const [trades, setTrades] = useState<PoolTrade[]>([])
+  const [swapQuote, setSwapQuote] = useState<SwapQuoteResponse | null>(null)
+  const [hazardSwapArmed, setHazardSwapArmed] = useState(false)
+  const [swapModalOpen, setSwapModalOpen] = useState(false)
+  const [swapSolAmount, setSwapSolAmount] = useState<number>(0.1)
+  const [swapSlippageBps, setSwapSlippageBps] = useState<number>(100)
+  const [modalQuote, setModalQuote] = useState<SwapQuoteResponse | null>(null)
+  const [quoteLoading, setQuoteLoading] = useState(false)
+  const [swapping, setSwapping] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<'factors' | 'trades'>('factors')
@@ -139,7 +155,16 @@ export default function ReticleScreen() {
         setAudit(res)
         if (fireHaptics) {
           triggerRadiationHaptic(res.radiation.level)
+          playGeigerAudio(res.radiation.level, audioEnabled)
         }
+        syncHomeScreenWidget({
+          mint: res.token.mint,
+          symbol: res.token.symbol,
+          score: res.radiation.score,
+          level: res.radiation.level,
+          priceText: formatPrice(res.token.priceUsd, fiat, fiatRate),
+          skrPriceText: formatPrice(fx?.prices.SKR.usd, fiat, fiatRate),
+        })
         if (res.topPool?.address) {
           const [ohlcvRes, tradesRes] = await Promise.allSettled([
             fetchPoolOhlcv(proxyUrl, res.topPool.address),
@@ -183,6 +208,26 @@ export default function ReticleScreen() {
         if (auditRequestIdRef.current !== reqId) return
         setAudit(res)
         triggerRadiationHaptic(res.radiation.level)
+        playGeigerAudio(res.radiation.level, audioEnabled)
+        syncHomeScreenWidget({
+          mint: res.token.mint,
+          symbol: res.token.symbol,
+          score: res.radiation.score,
+          level: res.radiation.level,
+          priceText: formatPrice(res.token.priceUsd, fiat, fiatRate),
+          skrPriceText: formatPrice(fx?.prices.SKR.usd, fiat, fiatRate),
+        })
+        if (activeMint !== KNOWN_MINTS.SOL) {
+          fetchSwapQuote(proxyUrl, KNOWN_MINTS.SOL, activeMint, '100000000')
+            .then((q) => {
+              if (auditRequestIdRef.current === reqId) setSwapQuote(q)
+            })
+            .catch(() => {
+              if (auditRequestIdRef.current === reqId) setSwapQuote(null)
+            })
+        } else {
+          setSwapQuote(null)
+        }
         if (res.topPool?.address) {
           const [ohlcvRes, tradesRes] = await Promise.allSettled([
             fetchPoolOhlcv(proxyUrl, res.topPool.address),
@@ -380,8 +425,14 @@ export default function ReticleScreen() {
       }
 
       const matchedAudit = audit?.token.mint === activeMint ? audit : null
-      if (!activePayRequest && !matchedAudit) {
-        showToast('AUDIT REQUIRED', 'Wait for live token telemetry before stamping on-chain.', 'caution')
+      if (!matchedAudit) {
+        showToast(
+          'AUDIT REQUIRED',
+          activePayRequest
+            ? 'Wait for live token radiation audit to finish before signing Solana Pay.'
+            : 'Wait for live token telemetry before stamping on-chain.',
+          'caution',
+        )
         return
       }
 
@@ -391,9 +442,9 @@ export default function ReticleScreen() {
         signerPubkey = connected.publicKey
       }
 
-      const score = matchedAudit?.radiation.score ?? 50
-      const level = matchedAudit?.radiation.level ?? 'CAUTION'
-      const symbol = matchedAudit?.token.symbol ?? truncateMint(activeMint, 3, 3)
+      const score = matchedAudit.radiation.score
+      const level = matchedAudit.radiation.level
+      const symbol = matchedAudit.token.symbol || truncateMint(activeMint, 3, 3)
 
       if (activePayRequest) {
         const { transaction, memoPayload, latestBlockhash, minContextSlot } = await buildSolanaPayTransaction({
@@ -558,6 +609,117 @@ export default function ReticleScreen() {
     : 0
   const payFiatEstimate =
     activePayRequest && payUnitUsd > 0 ? formatFiatValue(activePayRequest.amount * payUnitUsd, fiat, fiatRate) : null
+
+  // Live Jupiter Quote refresh when In-App Swap modal is open
+  useEffect(() => {
+    if (!swapModalOpen || activeMint === KNOWN_MINTS.SOL) return
+    let active = true
+    ;(async () => {
+      await Promise.resolve()
+      if (!active) return
+      setQuoteLoading(true)
+      const lamportsStr = String(Math.max(1, Math.round(swapSolAmount * 1_000_000_000)))
+      try {
+        const q = await fetchSwapQuote(proxyUrl, KNOWN_MINTS.SOL, activeMint, lamportsStr, swapSlippageBps)
+        if (active) setModalQuote(q)
+      } catch {
+        if (active) setModalQuote(null)
+      } finally {
+        if (active) setQuoteLoading(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [swapModalOpen, activeMint, swapSolAmount, swapSlippageBps, proxyUrl])
+
+  const executeJupiterSwapMwa = useCallback(async () => {
+    if (swapping) return
+    triggerKeycapClick()
+    if (Platform.OS === 'web') {
+      showToast(
+        'MWA REQUIRES ANDROID',
+        'Open GEIGER APK on Solana Seeker or Android Emulator to sign swaps.',
+        'caution',
+      )
+      return
+    }
+    if (clusterSlug !== 'mainnet-beta') {
+      showToast('MAINNET REQUIRED', 'Jupiter swaps execute on Mainnet-Beta. Tap SWITCH TO MAINNET below.', 'caution')
+      return
+    }
+    if (!modalQuote?.quoteResponse) {
+      showToast('QUOTE UNAVAILABLE', 'Wait for live Jupiter route quote before signing.', 'caution')
+      return
+    }
+    setSwapping(true)
+    try {
+      let signerPubkey = account?.publicKey
+      if (!signerPubkey) {
+        const connected = await connect()
+        signerPubkey = connected.publicKey
+      }
+      const swapTxData = await fetchJupiterSwapTx(proxyUrl, signerPubkey.toBase58(), modalQuote.quoteResponse)
+      const vtx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(swapTxData.swapTransaction, 'base64')))
+      const minContextSlot = await connection.getSlot().catch(() => 0)
+      const signature = await signAndSendTransaction(vtx, minContextSlot)
+      triggerStampConfirm()
+      playGeigerAudio('CLEAN', audioEnabled)
+      const sym = audit?.token.symbol || truncateMint(activeMint, 3, 3)
+      addReceipt({
+        kind: 'pay',
+        symbol: `SWAP ${sym}`,
+        mint: activeMint,
+        score: audit?.radiation.score ?? 0,
+        level: audit?.radiation.level ?? 'CAUTION',
+        signature,
+        cluster: 'mainnet-beta',
+        timestamp: new Date().toISOString(),
+        memoPayload: `GEIGER|JUP-SWAP:${swapSolAmount}SOL->${sym}|RISK:${Math.round(audit?.radiation.score ?? 0)}`,
+        amountSol: swapSolAmount,
+      })
+      setSwapModalOpen(false)
+      showToast('JUPITER SWAP BROADCAST', `Tx ${truncateMint(signature, 6, 6)} logged in Vault`, 'clean')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Jupiter MWA swap canceled'
+      showToast('SWAP HALTED', msg, 'hazard')
+    } finally {
+      setSwapping(false)
+    }
+  }, [
+    swapping,
+    clusterSlug,
+    modalQuote,
+    account,
+    connect,
+    proxyUrl,
+    connection,
+    signAndSendTransaction,
+    audioEnabled,
+    audit,
+    activeMint,
+    addReceipt,
+    swapSolAmount,
+    showToast,
+  ])
+
+  const handleOpenInAppSwap = () => {
+    triggerKeycapClick()
+    if (level === 'HAZARD' && !hazardSwapArmed) {
+      setHazardSwapArmed(true)
+      triggerRadiationHaptic('HAZARD')
+      playGeigerAudio('HAZARD', audioEnabled)
+      showToast(
+        'RADIATION SHIELD WARNING',
+        `Score ${score}/100 HAZARD. Tap OVERRIDE SWAP again only if you accept rug/liquidity risk.`,
+        'hazard',
+      )
+      return
+    }
+    setHazardSwapArmed(false)
+    setModalQuote(swapQuote)
+    setSwapModalOpen(true)
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -950,6 +1112,67 @@ export default function ReticleScreen() {
           )}
         </View>
 
+        {/* Jupiter Safe Swap Card (In-App MWA VersionedTransaction) */}
+        {audit && activeMint !== KNOWN_MINTS.SOL ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              backgroundColor: GEIGER.bgKeycap,
+              borderWidth: 1,
+              borderColor: level === 'HAZARD' ? GEIGER.ledHazard : GEIGER.borderChassis,
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              marginBottom: 10,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={[TABULAR_NUMS, { fontSize: 10, fontWeight: '700', color: GEIGER.inkMuted }]}
+                numberOfLines={1}
+              >
+                JUPITER SAFE ROUTE · 0.1 SOL → {audit.token.symbol}
+              </Text>
+              <Text
+                style={[TABULAR_NUMS, { fontSize: 11, fontWeight: '700', color: GEIGER.inkPrimary, marginTop: 2 }]}
+                numberOfLines={1}
+              >
+                {swapQuote?.priceImpactPct != null
+                  ? `IMPACT ${Math.abs(swapQuote.priceImpactPct).toFixed(2)}% · ${swapQuote.routeCount} HOP${swapQuote.routeCount === 1 ? '' : 'S'}`
+                  : level === 'HAZARD'
+                    ? 'HIGH RADIATION SHIELD ARMED'
+                    : 'LIVE JUPITER ROUTE READY'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={handleOpenInAppSwap}
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 8,
+                backgroundColor:
+                  level === 'HAZARD' ? (hazardSwapArmed ? GEIGER.ledHazard : GEIGER.bgOled) : GEIGER.inkPrimary,
+              }}
+            >
+              <Text
+                style={[
+                  TABULAR_NUMS,
+                  {
+                    fontSize: 10,
+                    fontWeight: '700',
+                    color: level === 'HAZARD' && !hazardSwapArmed ? GEIGER.ledHazard : '#FFFFFF',
+                  },
+                ]}
+              >
+                {level === 'HAZARD' ? (hazardSwapArmed ? 'OVERRIDE SWAP' : 'SHIELDED ⚠') : 'SWAP (MWA)'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Bottom Hardware Action Row (1 Safety Orange Hero Trigger) */}
         <View style={styles.actionRow}>
           <Pressable
@@ -1132,6 +1355,197 @@ export default function ReticleScreen() {
 
               <CoinGeckoFooter url={audit?.attribution?.url} />
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* In-App Jupiter MWA Swap Modal */}
+      <Modal visible={swapModalOpen} transparent animationType="slide" onRequestClose={() => setSwapModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={[TABULAR_NUMS, styles.modalTitle]}>
+                JUPITER MWA SWAP · SOL → {audit?.token.symbol || 'TOKEN'}
+              </Text>
+              <Pressable onPress={() => setSwapModalOpen(false)} style={styles.modalCloseBtn}>
+                <Text style={[TABULAR_NUMS, styles.modalCloseText]}>CLOSE</Text>
+              </Pressable>
+            </View>
+
+            <View
+              style={{
+                backgroundColor: GEIGER.bgOled,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: level === 'HAZARD' ? GEIGER.ledHazard : GEIGER.borderOled,
+                padding: 14,
+                marginBottom: 12,
+                gap: 6,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={[TABULAR_NUMS, { fontSize: 10, fontWeight: '700', color: GEIGER.inkOledSecondary }]}>
+                  RADIATION PRE-CHECK
+                </Text>
+                <RiskBadge level={level} score={score} />
+              </View>
+              <Text style={[TABULAR_NUMS, { fontSize: 12, fontWeight: '700', color: GEIGER.inkOledPrimary }]}>
+                {quoteLoading
+                  ? 'FETCHING LIVE JUPITER ROUTE...'
+                  : modalQuote?.outAmount
+                    ? `${swapSolAmount} SOL → ~${formatFiatValue(swapSolAmount * (fx?.prices.SOL.usd ?? 0), fiat, fiatRate)} ${fiat} OF ${audit?.token.symbol || 'TOKEN'}`
+                    : 'ROUTE UNAVAILABLE FOR THIS AMOUNT'}
+              </Text>
+              <Text style={[TABULAR_NUMS, { fontSize: 10, color: GEIGER.inkOledSecondary }]}>
+                {modalQuote?.priceImpactPct != null
+                  ? `PRICE IMPACT ${Math.abs(modalQuote.priceImpactPct).toFixed(2)}% · ${modalQuote.routeCount} HOP${modalQuote.routeCount === 1 ? '' : 'S'} · SLIPPAGE ${(swapSlippageBps / 100).toFixed(1)}%`
+                  : 'Jupiter v1 Quote API · Unsigned VersionedTransaction'}
+              </Text>
+            </View>
+
+            <Text
+              style={[TABULAR_NUMS, { fontSize: 10, fontWeight: '700', color: GEIGER.inkSecondary, marginBottom: 6 }]}
+            >
+              INPUT AMOUNT (SOL)
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+              {[0.05, 0.1, 0.25, 0.5].map((amt) => (
+                <Pressable
+                  key={amt}
+                  onPress={() => {
+                    triggerKeycapClick()
+                    setSwapSolAmount(amt)
+                  }}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: swapSolAmount === amt ? GEIGER.bgOled : GEIGER.borderChassis,
+                    backgroundColor: swapSolAmount === amt ? GEIGER.bgOled : GEIGER.bgChassis,
+                  }}
+                >
+                  <Text
+                    style={[
+                      TABULAR_NUMS,
+                      {
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: swapSolAmount === amt ? GEIGER.inkOledPrimary : GEIGER.inkPrimary,
+                      },
+                    ]}
+                  >
+                    {amt} SOL
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text
+              style={[TABULAR_NUMS, { fontSize: 10, fontWeight: '700', color: GEIGER.inkSecondary, marginBottom: 6 }]}
+            >
+              MAX SLIPPAGE
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14 }}>
+              {[50, 100, 200].map((bps) => (
+                <Pressable
+                  key={bps}
+                  onPress={() => {
+                    triggerKeycapClick()
+                    setSwapSlippageBps(bps)
+                  }}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: swapSlippageBps === bps ? GEIGER.bgOled : GEIGER.borderChassis,
+                    backgroundColor: swapSlippageBps === bps ? GEIGER.bgOled : GEIGER.bgChassis,
+                  }}
+                >
+                  <Text
+                    style={[
+                      TABULAR_NUMS,
+                      {
+                        fontSize: 10,
+                        fontWeight: '700',
+                        color: swapSlippageBps === bps ? GEIGER.inkOledPrimary : GEIGER.inkPrimary,
+                      },
+                    ]}
+                  >
+                    {(bps / 100).toFixed(1)}%
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {clusterSlug === 'mainnet-beta' ? (
+              <Pressable
+                onPress={executeJupiterSwapMwa}
+                disabled={swapping || quoteLoading || !modalQuote?.quoteResponse}
+                style={{
+                  backgroundColor: GEIGER.accentOrange,
+                  borderRadius: 12,
+                  paddingVertical: 14,
+                  alignItems: 'center',
+                  opacity: swapping || quoteLoading || !modalQuote?.quoteResponse ? 0.6 : 1,
+                  marginBottom: 8,
+                }}
+              >
+                {swapping ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text
+                    style={[TABULAR_NUMS, { color: '#FFFFFF', fontSize: 12, fontWeight: '800', letterSpacing: 0.8 }]}
+                  >
+                    SIGN &amp; SWAP {swapSolAmount} SOL VIA MWA
+                  </Text>
+                )}
+              </Pressable>
+            ) : (
+              <View style={{ gap: 8, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11, color: GEIGER.inkSecondary, textAlign: 'center' }}>
+                  Live Jupiter quote loaded. On-chain swap signing requires Mainnet-Beta cluster.
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    triggerKeycapClick()
+                    const mainnetCluster = clusters.find((c) => c.network === ClusterNetwork.Mainnet)
+                    if (mainnetCluster) {
+                      setSelectedCluster(mainnetCluster)
+                      showToast('SWITCHED TO MAINNET', 'Ready to sign Jupiter swap via MWA.', 'clean')
+                    }
+                  }}
+                  style={{
+                    backgroundColor: GEIGER.accentOrange,
+                    borderRadius: 12,
+                    paddingVertical: 13,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text
+                    style={[TABULAR_NUMS, { color: '#FFFFFF', fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }]}
+                  >
+                    SWITCH TO MAINNET TO SIGN VIA MWA
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            <Pressable
+              onPress={() => {
+                triggerKeycapClick()
+                const url = modalQuote?.swapUrl || `https://jup.ag/swap/${KNOWN_MINTS.SOL}-${activeMint}`
+                Linking.openURL(url).catch(() => undefined)
+              }}
+              style={{ alignItems: 'center', paddingVertical: 6 }}
+            >
+              <Text style={[TABULAR_NUMS, { fontSize: 10, color: GEIGER.inkMuted, textDecorationLine: 'underline' }]}>
+                OPEN FALLBACK ON JUP.AG ↗
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Modal>

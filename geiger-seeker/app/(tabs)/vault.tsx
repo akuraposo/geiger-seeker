@@ -20,9 +20,15 @@ import Svg, { Path } from 'react-native-svg'
 import { ClusterNetwork } from '@/components/cluster/cluster-network'
 import { useCluster } from '@/components/cluster/cluster-provider'
 import { CoinGeckoFooter } from '@/components/geiger/CoinGeckoFooter'
-import { GeigerSignalMark, INSTRUMENT_MAX_WIDTH, LedDot } from '@/components/geiger/HardwarePrimitives'
+import { GeigerSignalMark, INSTRUMENT_MAX_WIDTH, LedDot, RiskBadge } from '@/components/geiger/HardwarePrimitives'
 import { FIAT_ORDER, formatFiatValue, GEIGER, getRiskColor, TABULAR_NUMS, truncateMint } from '@/constants/geiger-theme'
-import { fetchSeekerWallet, getDefaultProxyUrl, SeekerWalletResponse } from '@/src/geiger-api'
+import {
+  fetchSeekerWallet,
+  fetchWalletHoldings,
+  getDefaultProxyUrl,
+  SeekerWalletResponse,
+  WalletHoldingsResponse,
+} from '@/src/geiger-api'
 import { GeigerReceipt, useGeigerStore } from '@/src/geiger-store'
 import { triggerKeycapClick, triggerStampConfirm } from '@/src/haptics'
 import { requestDevnetAirdrop } from '@/src/solana-actions'
@@ -49,14 +55,30 @@ export default function VaultScreen() {
   const router = useRouter()
   const { account, connect, disconnect, connection } = useMobileWallet()
   const { selectedCluster, clusters, setSelectedCluster } = useCluster()
-  const { fiat, setFiat, fiatRate, fx, proxyUrl, setProxyUrl, proxyStatus, pingProxy, receipts, showToast } =
-    useGeigerStore()
+  const {
+    fiat,
+    setFiat,
+    fiatRate,
+    fx,
+    proxyUrl,
+    setProxyUrl,
+    proxyStatus,
+    pingProxy,
+    receipts,
+    setActiveMint,
+    sgtPreviewMode,
+    setSgtPreviewMode,
+    setSgtVerifiedOnChain,
+    showToast,
+  } = useGeigerStore()
 
   const [walletState, setWalletState] = useState<{
     key: string
     info: SeekerWalletResponse | null
     sol: number | null
   } | null>(null)
+  const [holdingsRes, setHoldingsRes] = useState<WalletHoldingsResponse | null>(null)
+  const [scanningHoldings, setScanningHoldings] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [airdropping, setAirdropping] = useState(false)
   const [proxyDraft, setProxyDraft] = useState<string | null>(null)
@@ -78,12 +100,34 @@ export default function VaultScreen() {
       fetchSeekerWallet(proxyUrl, pubkeyStr, clusterSlug),
       connection.getBalance(pubkey),
     ])
+    const info = proxyRes.status === 'fulfilled' ? proxyRes.value : null
+    if (info) setSgtVerifiedOnChain(info.sgtVerified)
     setWalletState({
       key: stateKey,
-      info: proxyRes.status === 'fulfilled' ? proxyRes.value : null,
+      info,
       sol: rpcRes.status === 'fulfilled' ? rpcRes.value / LAMPORTS_PER_SOL : null,
     })
-  }, [account, proxyUrl, clusterSlug, connection])
+  }, [account, proxyUrl, clusterSlug, connection, setSgtVerifiedOnChain])
+
+  const handleScanPortfolio = useCallback(async () => {
+    const pubkey = account?.publicKey
+    if (!pubkey || scanningHoldings) return
+    triggerKeycapClick()
+    setScanningHoldings(true)
+    try {
+      const res = await fetchWalletHoldings(proxyUrl, pubkey.toBase58(), clusterSlug)
+      setHoldingsRes(res)
+      showToast(
+        'PORTFOLIO SCANNED',
+        `${res.summary.total} tokens · ${res.summary.clean} CLEAN · ${res.summary.hazard} HAZARD`,
+        res.summary.hazard > 0 ? 'hazard' : 'clean',
+      )
+    } catch (err) {
+      showToast('PORTFOLIO SCAN FAILED', err instanceof Error ? err.message : 'Proxy unavailable', 'caution')
+    } finally {
+      setScanningHoldings(false)
+    }
+  }, [account, clusterSlug, proxyUrl, scanningHoldings, showToast])
 
   useEffect(() => {
     const pubkey = account?.publicKey
@@ -311,25 +355,76 @@ export default function VaultScreen() {
           </Text>
 
           {/* Seeker Genesis Token (SGT) Verification Box */}
-          <View style={[styles.sgtBox, walletInfo?.sgtVerified ? styles.sgtBoxVerified : styles.sgtBoxPreview]}>
-            <Text
-              style={[
-                TABULAR_NUMS,
-                styles.sgtTitle,
-                { color: walletInfo?.sgtVerified ? GEIGER.ledClean : GEIGER.ledCaution },
-              ]}
-            >
-              {walletInfo?.sgtVerified
-                ? '✓ SEEKER GENESIS TOKEN (SGT) · VERIFIED'
-                : account
-                  ? '○ NON-SGT WALLET SESSION'
-                  : '○ SGT NOT VERIFIED'}
-            </Text>
+          <View
+            style={[
+              styles.sgtBox,
+              walletInfo?.sgtVerified || (__DEV__ && sgtPreviewMode) ? styles.sgtBoxVerified : styles.sgtBoxPreview,
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text
+                style={[
+                  TABULAR_NUMS,
+                  styles.sgtTitle,
+                  {
+                    color: walletInfo?.sgtVerified || (__DEV__ && sgtPreviewMode) ? GEIGER.ledClean : GEIGER.ledCaution,
+                    flex: 1,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {walletInfo?.sgtVerified
+                  ? '✓ SEEKER GENESIS TOKEN (SGT) · VERIFIED'
+                  : __DEV__ && sgtPreviewMode
+                    ? '✓ SGT GENESIS PREVIEW · DEV'
+                    : account
+                      ? '○ NON-SGT WALLET SESSION'
+                      : '○ SGT NOT VERIFIED'}
+              </Text>
+              {__DEV__ && !walletInfo?.sgtVerified ? (
+                <Pressable
+                  onPress={() => {
+                    triggerKeycapClick()
+                    setSgtPreviewMode(!sgtPreviewMode)
+                    showToast(
+                      !sgtPreviewMode ? 'SGT PREVIEW ENABLED' : 'SGT PREVIEW DISABLED',
+                      !sgtPreviewMode ? 'Dev-only preview active.' : 'Reverted to on-chain SGT status.',
+                      !sgtPreviewMode ? 'clean' : 'info',
+                    )
+                  }}
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: sgtPreviewMode ? GEIGER.ledClean : GEIGER.borderOled,
+                    backgroundColor: GEIGER.bgOledElevated,
+                  }}
+                >
+                  <Text
+                    style={[
+                      TABULAR_NUMS,
+                      {
+                        fontSize: 9,
+                        fontWeight: '700',
+                        color: sgtPreviewMode ? GEIGER.ledClean : GEIGER.inkOledSecondary,
+                      },
+                    ]}
+                  >
+                    {sgtPreviewMode ? 'DEV ON' : 'DEV SGT'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
             <Text style={styles.sgtDetail}>
-              {walletInfo?.sgtDetail ||
-                (account
-                  ? 'No Seeker Genesis Token detected on this address/cluster.'
-                  : 'Connect Solana Seeker MWA wallet to verify SGT Token-2022 credential.')}
+              {walletInfo?.sgtVerified
+                ? walletInfo.sgtDetail
+                : sgtPreviewMode
+                  ? 'Emulator SGT Preview active: Unlimited Sentinel watchlist slots unlocked.'
+                  : walletInfo?.sgtDetail ||
+                    (account
+                      ? 'No Seeker Genesis Token detected on this address/cluster.'
+                      : 'Connect Solana Seeker MWA wallet to verify SGT Token-2022 credential.')}
             </Text>
           </View>
 
@@ -385,6 +480,90 @@ export default function VaultScreen() {
             <Text style={[TABULAR_NUMS, styles.disconnectText]}>DISCONNECT MWA SESSION</Text>
           </Pressable>
         ) : null}
+
+        {/* Wallet Portfolio Radiation Scanner */}
+        <View style={styles.configCard}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}
+          >
+            <Text style={[TABULAR_NUMS, styles.microHeader, { marginBottom: 0 }]}>PORTFOLIO RADIATION SCANNER</Text>
+            <Pressable
+              onPress={handleScanPortfolio}
+              disabled={!account || scanningHoldings}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 6,
+                backgroundColor: account ? GEIGER.inkPrimary : GEIGER.bgTrack,
+              }}
+            >
+              <Text
+                style={[
+                  TABULAR_NUMS,
+                  { fontSize: 10, fontWeight: '700', color: account ? '#FFFFFF' : GEIGER.inkMuted },
+                ]}
+              >
+                {scanningHoldings ? 'SCANNING...' : 'SCAN WALLET'}
+              </Text>
+            </Pressable>
+          </View>
+          {holdingsRes ? (
+            <View style={{ gap: 8 }}>
+              <Text style={[TABULAR_NUMS, { fontSize: 10, color: GEIGER.inkSecondary }]}>
+                {holdingsRes.summary.total} TOKENS · {holdingsRes.summary.clean} CLEAN · {holdingsRes.summary.caution}{' '}
+                CAUTION · {holdingsRes.summary.hazard} HAZARD
+              </Text>
+              {holdingsRes.holdings.length === 0 ? (
+                <Text style={[TABULAR_NUMS, { fontSize: 11, color: GEIGER.inkMuted }]}>
+                  No fungible SPL / Token-2022 balances found on {clusterSlug}.
+                </Text>
+              ) : (
+                holdingsRes.holdings.slice(0, 6).map((h) => (
+                  <Pressable
+                    key={h.mint}
+                    onPress={() => {
+                      triggerKeycapClick()
+                      setActiveMint(h.mint)
+                      router.navigate('/(tabs)')
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 8,
+                      backgroundColor: GEIGER.bgChassis,
+                      borderWidth: 1,
+                      borderColor: GEIGER.borderChassis,
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={[TABULAR_NUMS, { fontSize: 12, fontWeight: '700', color: GEIGER.inkPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {h.symbol} · {h.balance}
+                      </Text>
+                      <Text style={[TABULAR_NUMS, { fontSize: 10, color: GEIGER.inkMuted }]} numberOfLines={1}>
+                        {h.indexed ? formatFiatValue(h.valueUsd, fiat, fiatRate) : 'UNINDEXED / DUST'} ·{' '}
+                        {truncateMint(h.mint, 4, 4)}
+                      </Text>
+                    </View>
+                    <RiskBadge level={h.level} score={h.score} />
+                  </Pressable>
+                ))
+              )}
+            </View>
+          ) : (
+            <Text style={[TABULAR_NUMS, { fontSize: 11, color: GEIGER.inkMuted }]}>
+              {account
+                ? 'Tap SCAN WALLET to audit all SPL & Token-2022 holdings via CoinGecko.'
+                : 'Connect your MWA wallet to audit all held tokens for rug/dust radiation.'}
+            </Text>
+          )}
+        </View>
 
         {/* Fiat Unit Switcher Row */}
         <View style={styles.configCard}>

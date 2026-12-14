@@ -50,10 +50,12 @@ export function AccountFeatureSend({ address }: { address: PublicKey }) {
           <AppButton
             disabled={transferSol.isPending}
             onPress={() => {
+              const parsedAmount = Number(amount.trim())
+              if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return
               transferSol
-                .mutateAsync({ amount: parseFloat(amount), destination: new PublicKey(destinationAddress) })
+                .mutateAsync({ amount: parsedAmount, destination: new PublicKey(destinationAddress.trim()) })
                 .then(() => {
-                  console.log(`Sent ${amount} SOL to ${destinationAddress}`)
+                  console.log(`Sent ${parsedAmount} SOL to ${destinationAddress}`)
                 })
                 .catch((err) => console.log(`Error sending SOL: ${err}`, err))
             }}

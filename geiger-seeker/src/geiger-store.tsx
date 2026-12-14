@@ -21,7 +21,11 @@ const STORAGE_KEYS = {
   watchlist: 'geiger:watchlist:v1',
   receipts: 'geiger:receipts:v1',
   alertsToday: 'geiger:alertsToday:v1',
+  audioEnabled: 'geiger:audioEnabled:v1',
+  sgtPreview: 'geiger:sgtPreview:v1',
 } as const
+
+export const FREE_WATCHLIST_LIMIT = 3
 
 export interface SentinelThresholds {
   liqDrop20: boolean
@@ -142,6 +146,15 @@ export interface GeigerStoreValue {
   alertsFiredToday: number
   incrementAlertsFired: () => void
 
+  audioEnabled: boolean
+  setAudioEnabled: (enabled: boolean) => void
+
+  sgtVerifiedOnChain: boolean
+  setSgtVerifiedOnChain: (verified: boolean) => void
+  sgtPreviewMode: boolean
+  setSgtPreviewMode: (enabled: boolean) => void
+  hasSgtPerks: boolean
+
   toast: ToastMessage | null
   showToast: (title: string, body?: string, level?: ToastMessage['level']) => void
   dismissToast: () => void
@@ -165,6 +178,9 @@ export function GeigerProvider({ children }: PropsWithChildren) {
   const [watchlist, setWatchlist] = useState<SentinelWatchItem[]>(DEFAULT_WATCHLIST)
   const [receipts, setReceipts] = useState<GeigerReceipt[]>([])
   const [alertsFiredToday, setAlertsFiredToday] = useState<number>(0)
+  const [audioEnabled, setAudioEnabledState] = useState<boolean>(true)
+  const [sgtVerifiedOnChain, setSgtVerifiedOnChain] = useState<boolean>(false)
+  const [sgtPreviewMode, setSgtPreviewModeState] = useState<boolean>(false)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -214,13 +230,16 @@ export function GeigerProvider({ children }: PropsWithChildren) {
     let mounted = true
     ;(async () => {
       try {
-        const [savedProxy, savedFiat, savedWatchlist, savedReceipts, savedAlerts] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEYS.proxyUrl),
-          AsyncStorage.getItem(STORAGE_KEYS.fiat),
-          AsyncStorage.getItem(STORAGE_KEYS.watchlist),
-          AsyncStorage.getItem(STORAGE_KEYS.receipts),
-          AsyncStorage.getItem(STORAGE_KEYS.alertsToday),
-        ])
+        const [savedProxy, savedFiat, savedWatchlist, savedReceipts, savedAlerts, savedAudio, savedSgtPreview] =
+          await Promise.all([
+            AsyncStorage.getItem(STORAGE_KEYS.proxyUrl),
+            AsyncStorage.getItem(STORAGE_KEYS.fiat),
+            AsyncStorage.getItem(STORAGE_KEYS.watchlist),
+            AsyncStorage.getItem(STORAGE_KEYS.receipts),
+            AsyncStorage.getItem(STORAGE_KEYS.alertsToday),
+            AsyncStorage.getItem(STORAGE_KEYS.audioEnabled),
+            AsyncStorage.getItem(STORAGE_KEYS.sgtPreview),
+          ])
         if (!mounted) return
         if (savedProxy && savedProxy.trim()) {
           const cleanedProxy = savedProxy.trim().replace(/\/+$/, '')
@@ -257,6 +276,8 @@ export function GeigerProvider({ children }: PropsWithChildren) {
             // Ignore malformed alerts counter
           }
         }
+        if (savedAudio === '0') setAudioEnabledState(false)
+        if (__DEV__ && savedSgtPreview === '1') setSgtPreviewModeState(true)
       } catch {
         // Ignore AsyncStorage hydration failures
       } finally {
@@ -272,8 +293,18 @@ export function GeigerProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     const handleUrl = (url: string | null, isWarm: boolean) => {
       if (!url) return
-      if (url.startsWith('solana:') || url.includes('mint=') || url.includes('/scan')) {
-        const res = applyScanPayload(url)
+      if (url.startsWith('solana:') || url.includes('mint=') || url.includes('text=') || url.includes('/scan')) {
+        let payload = url
+        if (url.includes('text=')) {
+          try {
+            const parsedUrl = new URL(url)
+            const sharedText = parsedUrl.searchParams.get('text')
+            if (sharedText) payload = sharedText
+          } catch {
+            // Keep original URL
+          }
+        }
+        const res = applyScanPayload(payload)
         if (isWarm && res.ok) {
           try {
             router.navigate('/(tabs)')
@@ -364,11 +395,22 @@ export function GeigerProvider({ children }: PropsWithChildren) {
     AsyncStorage.setItem(STORAGE_KEYS.watchlist, JSON.stringify(next)).catch(() => undefined)
   }, [])
 
+  const hasSgtPerks = sgtVerifiedOnChain || sgtPreviewMode
+
   const armToken = useCallback(
     (item: Omit<SentinelWatchItem, 'armedAt' | 'thresholds'>) => {
+      const exists = watchlist.some((w) => w.mint === item.mint)
+      if (!exists && !hasSgtPerks && watchlist.length >= FREE_WATCHLIST_LIMIT) {
+        showToast(
+          'SGT GENESIS PERK REQUIRED',
+          `Free tier allows ${FREE_WATCHLIST_LIMIT} armed tokens. Connect a Seeker SGT wallet or enable SGT Preview in Vault for unlimited slots.`,
+          'caution',
+        )
+        return
+      }
       setWatchlist((prev) => {
-        const exists = prev.some((w) => w.mint === item.mint)
-        const next = exists
+        const already = prev.some((w) => w.mint === item.mint)
+        const next = already
           ? prev.map((w) => (w.mint === item.mint ? { ...w, ...item } : w))
           : [
               {
@@ -382,7 +424,7 @@ export function GeigerProvider({ children }: PropsWithChildren) {
         return next
       })
     },
-    [persistWatchlist],
+    [hasSgtPerks, persistWatchlist, showToast, watchlist],
   )
 
   const disarmToken = useCallback(
@@ -447,6 +489,17 @@ export function GeigerProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
+  const setAudioEnabled = useCallback((enabled: boolean) => {
+    setAudioEnabledState(enabled)
+    AsyncStorage.setItem(STORAGE_KEYS.audioEnabled, enabled ? '1' : '0').catch(() => undefined)
+  }, [])
+
+  const setSgtPreviewMode = useCallback((enabled: boolean) => {
+    if (!__DEV__) return
+    setSgtPreviewModeState(enabled)
+    AsyncStorage.setItem(STORAGE_KEYS.sgtPreview, enabled ? '1' : '0').catch(() => undefined)
+  }, [])
+
   const fiatRate = useMemo(() => {
     if (fiat === 'USD') return 1
     return fx?.rates?.[fiat] ?? (fiat === 'EUR' ? 0.92 : fiat === 'IDR' ? 15800 : fiat === 'SGD' ? 1.34 : 152)
@@ -479,6 +532,13 @@ export function GeigerProvider({ children }: PropsWithChildren) {
       addReceipt,
       alertsFiredToday,
       incrementAlertsFired,
+      audioEnabled,
+      setAudioEnabled,
+      sgtVerifiedOnChain,
+      setSgtVerifiedOnChain,
+      sgtPreviewMode,
+      setSgtPreviewMode,
+      hasSgtPerks,
       toast,
       showToast,
       dismissToast,
@@ -508,6 +568,12 @@ export function GeigerProvider({ children }: PropsWithChildren) {
       addReceipt,
       alertsFiredToday,
       incrementAlertsFired,
+      audioEnabled,
+      setAudioEnabled,
+      sgtVerifiedOnChain,
+      sgtPreviewMode,
+      setSgtPreviewMode,
+      hasSgtPerks,
       toast,
       showToast,
       dismissToast,

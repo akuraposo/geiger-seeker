@@ -255,7 +255,7 @@ function normalizeRadarResponse(raw: unknown): RadarResponse {
   }
 }
 
-export async function fetchRadarPools(proxyUrl: string, tab: 'trending' | 'new'): Promise<RadarResponse> {
+export async function fetchRadarPools(proxyUrl: string, tab: 'trending' | 'new' | 'rwa'): Promise<RadarResponse> {
   const raw = await fetchJson<unknown>(proxyUrl, `/api/radar?tab=${tab}`, 15000)
   return normalizeRadarResponse(raw)
 }
@@ -348,4 +348,163 @@ export async function fetchSeekerWallet(
     `/api/wallet/${encodeURIComponent(address)}/seeker?cluster=${cluster}`,
     12000,
   )
+}
+
+export interface BlockhashResponse {
+  ok: true
+  cluster: 'devnet' | 'mainnet-beta'
+  blockhash: string
+  lastValidBlockHeight: number
+  minContextSlot: number
+  fetchedAt: string
+}
+
+export async function fetchLatestBlockhash(
+  proxyUrl: string,
+  cluster: 'devnet' | 'mainnet-beta',
+): Promise<BlockhashResponse> {
+  return fetchJson<BlockhashResponse>(proxyUrl, `/api/rpc/blockhash?cluster=${cluster}`, 8000)
+}
+
+export interface SwapQuoteResponse {
+  ok: true
+  source: 'jupiter-lite' | 'jupiter-link'
+  inputMint: string
+  outputMint: string
+  inAmount: string
+  outAmount: string | null
+  slippageBps?: number
+  priceImpactPct: number | null
+  routeCount: number
+  quoteResponse?: Record<string, unknown> | null
+  swapUrl: string
+  attribution: Attribution
+  fetchedAt: string
+}
+
+export interface SwapTxResponse {
+  ok: true
+  swapTransaction: string
+  lastValidBlockHeight: number | null
+  prioritizationFeeLamports: number | null
+  attribution: Attribution
+  fetchedAt: string
+}
+
+export interface WalletHoldingAuditItem {
+  mint: string
+  symbol: string
+  name: string
+  balance: number
+  priceUsd: number
+  valueUsd: number
+  reserveUsd: number
+  score: number
+  level: RiskLevel
+  tokenProgram: 'spl-token' | 'token-2022'
+  indexed: boolean
+}
+
+export interface WalletHoldingsResponse {
+  ok: true
+  address: string
+  cluster: 'devnet' | 'mainnet-beta'
+  holdings: WalletHoldingAuditItem[]
+  summary: { total: number; clean: number; caution: number; hazard: number }
+  source: string
+  attribution: Attribution
+  fetchedAt: string
+}
+
+export async function fetchWalletHoldings(
+  proxyUrl: string,
+  address: string,
+  cluster: 'devnet' | 'mainnet-beta',
+): Promise<WalletHoldingsResponse> {
+  return fetchJson<WalletHoldingsResponse>(
+    proxyUrl,
+    `/api/wallet/${encodeURIComponent(address)}/holdings?cluster=${cluster}`,
+    15000,
+  )
+}
+
+export async function fetchSwapQuote(
+  proxyUrl: string,
+  inputMint: string,
+  outputMint: string,
+  amount = '100000000',
+  slippageBps = 100,
+): Promise<SwapQuoteResponse> {
+  return fetchJson<SwapQuoteResponse>(
+    proxyUrl,
+    `/api/quote?inputMint=${encodeURIComponent(inputMint)}&outputMint=${encodeURIComponent(outputMint)}&amount=${encodeURIComponent(amount)}&slippageBps=${slippageBps}`,
+    8000,
+  )
+}
+
+export async function fetchJupiterSwapTx(
+  proxyUrl: string,
+  userPublicKey: string,
+  quoteResponse: Record<string, unknown>,
+): Promise<SwapTxResponse> {
+  const base = proxyUrl.trim().replace(/\/+$/, '') || getDefaultProxyUrl()
+  // 1. Try GEIGER proxy first
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    try {
+      const res = await fetch(`${base}/api/swap/tx`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ userPublicKey, quoteResponse }),
+        signal: controller.signal,
+      })
+      const data = (await res.json().catch(() => null)) as (SwapTxResponse & { error?: string }) | null
+      if (res.ok && data?.ok && data.swapTransaction) {
+        return data
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch {
+    // Fall through to direct Jupiter public swap API from device IP
+  }
+
+  // 2. Direct Jupiter public swap API fallback (zero-key, avoids shared edge egress 429)
+  const directController = new AbortController()
+  const directTimer = setTimeout(() => directController.abort(), 12000)
+  try {
+    const directRes = await fetch('https://lite-api.jup.ag/swap/v1/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        quoteResponse,
+        userPublicKey,
+        wrapAndUnwrapSol: true,
+        dynamicComputeUnitLimit: true,
+        prioritizationFeeLamports: 'auto',
+      }),
+      signal: directController.signal,
+    })
+    const directData = (await directRes.json().catch(() => null)) as {
+      swapTransaction?: string
+      lastValidBlockHeight?: number
+      prioritizationFeeLamports?: number
+      error?: string
+      message?: string
+    } | null
+    if (!directRes.ok || !directData?.swapTransaction) {
+      throw new Error(directData?.error || directData?.message || `Jupiter swap HTTP ${directRes.status}`)
+    }
+    return {
+      ok: true,
+      swapTransaction: directData.swapTransaction,
+      lastValidBlockHeight: directData.lastValidBlockHeight ?? null,
+      prioritizationFeeLamports: directData.prioritizationFeeLamports ?? null,
+      attribution: DEFAULT_ATTRIBUTION,
+      fetchedAt: new Date().toISOString(),
+    }
+  } finally {
+    clearTimeout(directTimer)
+  }
 }

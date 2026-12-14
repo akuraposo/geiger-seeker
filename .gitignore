@@ -42,6 +42,9 @@ tmp-fakewallet/
 
 # Internal sprint & design planning artifacts
 AUDIT_REPORT.md
+AUDIT_MULTIMODEL.md
+audit_out/
+seeker_bundle.txt
 RUBRIC.md
 JUDGE_VERDICT.md
 CONCEPT_*.md

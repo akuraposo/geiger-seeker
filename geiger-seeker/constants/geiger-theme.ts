@@ -71,6 +71,18 @@ export function formatCompactUsd(value: number | null | undefined): string {
   return `$${value.toFixed(2)}`
 }
 
+export function formatCompactFiat(usdValue: number | null | undefined, fiat: FiatCode = 'USD', rate = 1): string {
+  if (usdValue == null || !Number.isFinite(usdValue)) return '—'
+  const converted = usdValue * (Number.isFinite(rate) && rate > 0 ? rate : 1)
+  const sym = FIAT_SYMBOLS[fiat]
+  if (converted >= 1_000_000_000_000) return `${sym}${(converted / 1_000_000_000_000).toFixed(2)}T`
+  if (converted >= 1_000_000_000) return `${sym}${(converted / 1_000_000_000).toFixed(2)}B`
+  if (converted >= 1_000_000) return `${sym}${(converted / 1_000_000).toFixed(2)}M`
+  if (converted >= 1_000) return `${sym}${(converted / 1_000).toFixed(1)}K`
+  if (converted >= 1) return `${sym}${converted.toFixed(0)}`
+  return `${sym}${converted.toFixed(2)}`
+}
+
 export function formatPrice(usdValue: number | null | undefined, fiat: FiatCode = 'USD', rate = 1): string {
   if (usdValue == null || !Number.isFinite(usdValue)) return '—'
   const converted = usdValue * (Number.isFinite(rate) && rate > 0 ? rate : 1)

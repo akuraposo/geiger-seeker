@@ -156,10 +156,16 @@ function scoreRpcAuthorities(rpc: RpcAuditResult): RadiationFactor {
   if (rpc.mintAuthorityActive === true) {
     points += 8;
     notes.push('Mint authority active (+8)');
+  } else if (rpc.mintAuthorityActive === null) {
+    points += 8;
+    notes.push('Mint authority unverified via RPC (+8)');
   }
   if (rpc.freezeAuthorityActive === true) {
     points += 8;
     notes.push('Freeze authority active (+8)');
+  } else if (rpc.freezeAuthorityActive === null) {
+    points += 6;
+    notes.push('Freeze authority unverified via RPC (+6)');
   }
   if (rpc.permanentDelegateActive) {
     points += 9;
@@ -173,9 +179,7 @@ function scoreRpcAuthorities(rpc: RpcAuditResult): RadiationFactor {
   const detail =
     notes.length > 0
       ? notes.join('; ')
-      : rpc.mintAuthorityActive === null
-        ? 'RPC authority data unavailable; no Token-2022 hazards flagged'
-        : 'Mint & Freeze revoked; no risky Token-2022 extensions';
+      : 'Mint & Freeze revoked; no risky Token-2022 extensions';
 
   return {
     id: 'rpc_authorities',
@@ -235,13 +239,17 @@ export function computeRadiationScore(input: RadiationInput): RadiationReport {
     scoreHoldersAndTrust(input.rpcAudit.top10HolderPct, input.verifiedInfo),
   ];
 
-  const score = Math.min(
+  const rawScore = Math.min(
     100,
     Math.max(
       0,
       factors.reduce((sum, f) => sum + f.points, 0),
     ),
   );
+  // Fail-closed: never classify a token as CLEAN when RPC authority verification failed
+  const rpcUnverified =
+    input.rpcAudit.mintAuthorityActive === null || input.rpcAudit.tokenProgram === 'unknown';
+  const score = rpcUnverified ? Math.max(26, rawScore) : rawScore;
   const level = classifyLevel(score);
 
   const topRisk = [...factors].sort((a, b) => b.points - a.points)[0];

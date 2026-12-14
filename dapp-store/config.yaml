@@ -52,8 +52,10 @@ release:
         Wallet Adapter. Powered by CoinGecko.
       new_in_version: Initial hackathon release for Solana Seeker (MWA, SGT/SKR, 8 CoinGecko endpoints).
       saga_features: >
-        Hardware-tuned Geiger haptic waveforms, Camera Reticle HUD, Accelerometer
-        Shake-to-Sweep pool radar, MWA Seed Vault signing, and Token-2022 SGT check.
+        Hardware-tuned Geiger haptic & PCM audio waveforms, Camera Reticle HUD,
+        Android Home-Screen Widget, Share-to-GEIGER intent, Accelerometer
+        Shake-to-Sweep pool & RWA radar, MWA Seed Vault signing, Jupiter Safe
+        Swap shield, Wallet Portfolio Radiation Scanner, and Token-2022 SGT perks.
   android_details:
     android_package: com.geiger.seeker
     min_sdk: 24

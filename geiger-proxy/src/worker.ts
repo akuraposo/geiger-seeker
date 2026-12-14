@@ -5,10 +5,11 @@ import {
   getPoolTrades,
   getRadarPools,
   getTokenAudit,
+  getWalletHoldingsAudit,
   searchSolanaPools,
   UpstreamNotFoundError,
 } from './coingecko.js';
-import { getWalletSeekerStatus, isValidSolanaAddress } from './solanaRpc.js';
+import { getLatestBlockhashRpc, getWalletSeekerStatus, isValidSolanaAddress } from './solanaRpc.js';
 import { COINGECKO_ATTRIBUTION } from './types.js';
 
 export interface WorkerEnv {
@@ -44,7 +45,7 @@ function safeDecodeURIComponent(raw: string): string | null {
 }
 
 function isRateLimited(request: Request): boolean {
-  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anon';
+  const ip = request.headers.get('cf-connecting-ip') || 'anon';
   const now = Date.now();
   const entry = ipRateMap.get(ip);
   if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
@@ -82,7 +83,7 @@ function setBoundedMemCache(key: string, value: unknown): void {
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Accept',
 };
 
@@ -219,7 +220,7 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
-    if (request.method !== 'GET') {
+    if (request.method !== 'GET' && request.method !== 'POST') {
       return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
     }
 
@@ -301,12 +302,12 @@ export default {
         return await cachedEdgeJson(request, ctx, `trades:${pool}`, 25, () => getPoolTrades(pool));
       }
 
-      // 5. GET /api/radar?tab=trending|new
+      // 5. GET /api/radar?tab=trending|new|rwa
       if (path === '/api/radar') {
         const rawTab = (url.searchParams.get('tab') ?? 'trending').toLowerCase();
-        if (rawTab !== 'trending' && rawTab !== 'new') {
+        if (rawTab !== 'trending' && rawTab !== 'new' && rawTab !== 'rwa') {
           return jsonResponse(
-            { ok: false, error: 'Invalid tab parameter; expected trending or new' },
+            { ok: false, error: 'Invalid tab parameter; expected trending, new, or rwa' },
             400,
           );
         }
@@ -341,9 +342,9 @@ export default {
         return await cachedEdgeJson(request, ctx, cacheKey, 45, () => getFxRates(currencies));
       }
 
-      // 8. GET /api/wallet/:address/seeker?cluster=devnet|mainnet-beta
+      // 8. GET /api/wallet/:address/seeker?cluster=devnet|mainnet-beta (never publicly edge-cached)
       const walletMatch = path.match(/^\/api\/wallet\/([^/]+)\/seeker$/);
-      if (walletMatch) {
+      if (walletMatch && request.method === 'GET') {
         const address = safeDecodeURIComponent(walletMatch[1]);
         if (!address || !isValidSolanaAddress(address)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana wallet address' }, 400);
@@ -355,30 +356,225 @@ export default {
             400,
           );
         }
-        return await cachedEdgeJson(
-          request,
-          ctx,
-          `wallet:${rawCluster}:${address}`,
-          20,
-          async () => {
-            const status = await getWalletSeekerStatus(address, rawCluster);
-            const mode = getConfiguredMode();
-            return {
-              ok: true as const,
-              source:
-                mode === 'pro'
-                  ? ('coingecko-pro' as const)
-                  : mode === 'demo'
-                    ? ('coingecko-demo' as const)
-                    : ('coingecko-public' as const),
-              attribution: COINGECKO_ATTRIBUTION,
-              fetchedAt: new Date().toISOString(),
-              address,
-              cluster: rawCluster,
-              ...status,
-            };
+        const status = await getWalletSeekerStatus(address, rawCluster);
+        const mode = getConfiguredMode();
+        return jsonResponse(
+          {
+            ok: true as const,
+            source:
+              mode === 'pro'
+                ? ('coingecko-pro' as const)
+                : mode === 'demo'
+                  ? ('coingecko-demo' as const)
+                  : ('coingecko-public' as const),
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+            address,
+            cluster: rawCluster,
+            ...status,
           },
-          (val) => !val.rpcDegraded,
+          200,
+          { 'Cache-Control': 'private, no-store', 'X-Geiger-Cache': 'PRIVATE' },
+        );
+      }
+
+      // 8b. GET /api/wallet/:address/holdings?cluster=devnet|mainnet-beta (never publicly edge-cached)
+      const holdingsMatch = path.match(/^\/api\/wallet\/([^/]+)\/holdings$/);
+      if (holdingsMatch && request.method === 'GET') {
+        const address = safeDecodeURIComponent(holdingsMatch[1]);
+        if (!address || !isValidSolanaAddress(address)) {
+          return jsonResponse({ ok: false, error: 'Invalid Solana wallet address' }, 400);
+        }
+        const rawCluster = (url.searchParams.get('cluster') ?? 'mainnet-beta').toLowerCase();
+        if (rawCluster !== 'devnet' && rawCluster !== 'mainnet-beta') {
+          return jsonResponse(
+            { ok: false, error: 'Invalid cluster; expected devnet or mainnet-beta' },
+            400,
+          );
+        }
+        const holdings = await getWalletHoldingsAudit(address, rawCluster);
+        return jsonResponse(holdings, 200, {
+          'Cache-Control': 'private, no-store',
+          'X-Geiger-Cache': 'PRIVATE',
+        });
+      }
+
+      // 9. GET /api/rpc/blockhash?cluster=devnet|mainnet-beta
+      if (path === '/api/rpc/blockhash') {
+        const rawCluster = (url.searchParams.get('cluster') ?? 'devnet').toLowerCase();
+        if (rawCluster !== 'devnet' && rawCluster !== 'mainnet-beta') {
+          return jsonResponse(
+            { ok: false, error: 'Invalid cluster; expected devnet or mainnet-beta' },
+            400,
+          );
+        }
+        const bh = await getLatestBlockhashRpc(rawCluster);
+        if (!bh) {
+          return jsonResponse({ ok: false, error: 'Unable to fetch Solana blockhash' }, 502);
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            cluster: rawCluster,
+            ...bh,
+            fetchedAt: new Date().toISOString(),
+          },
+          200,
+          { 'Cache-Control': 'no-store' },
+        );
+      }
+
+      // 10. GET /api/quote?inputMint=...&outputMint=...&amount=...&slippageBps=...
+      if (path === '/api/quote' && request.method === 'GET') {
+        const inputMint = (url.searchParams.get('inputMint') ?? '').trim();
+        const outputMint = (url.searchParams.get('outputMint') ?? '').trim();
+        const amount = (url.searchParams.get('amount') ?? '100000000').trim();
+        const rawSlippage = Number(url.searchParams.get('slippageBps') ?? '100');
+        const slippageBps =
+          Number.isFinite(rawSlippage) && rawSlippage >= 10 && rawSlippage <= 500
+            ? Math.round(rawSlippage)
+            : 100;
+        if (!isValidSolanaAddress(inputMint) || !isValidSolanaAddress(outputMint)) {
+          return jsonResponse({ ok: false, error: 'Invalid inputMint or outputMint address' }, 400);
+        }
+        if (!/^\d{1,18}$/.test(amount) || amount === '0') {
+          return jsonResponse({ ok: false, error: 'Invalid integer amount in base units' }, 400);
+        }
+        const swapUrl = `https://jup.ag/swap/${inputMint}-${outputMint}`;
+        try {
+          const jupRes = await fetch(
+            `https://lite-api.jup.ag/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}`,
+            { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) },
+          );
+          if (jupRes.ok) {
+            const jup = (await jupRes.json()) as {
+              outAmount?: string;
+              priceImpactPct?: string;
+              routePlan?: unknown[];
+              [key: string]: unknown;
+            };
+            if (jup.outAmount) {
+              return jsonResponse(
+                {
+                  ok: true,
+                  source: 'jupiter-lite',
+                  inputMint,
+                  outputMint,
+                  inAmount: amount,
+                  outAmount: jup.outAmount,
+                  slippageBps,
+                  priceImpactPct: Number(jup.priceImpactPct ?? 0),
+                  routeCount: Array.isArray(jup.routePlan) ? jup.routePlan.length : 1,
+                  quoteResponse: jup,
+                  swapUrl,
+                  attribution: COINGECKO_ATTRIBUTION,
+                  fetchedAt: new Date().toISOString(),
+                },
+                200,
+                { 'Cache-Control': 'no-store' },
+              );
+            }
+          }
+        } catch {
+          // Fall through to link-only response when Jupiter is unreachable
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            source: 'jupiter-link',
+            inputMint,
+            outputMint,
+            inAmount: amount,
+            outAmount: null,
+            slippageBps,
+            priceImpactPct: null,
+            routeCount: 0,
+            quoteResponse: null,
+            swapUrl,
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+          },
+          200,
+          { 'Cache-Control': 'no-store' },
+        );
+      }
+
+      // 11. POST /api/swap/tx — Build unsigned Jupiter VersionedTransaction for MWA signing
+      if (path === '/api/swap/tx' && request.method === 'POST') {
+        let body: { userPublicKey?: string; quoteResponse?: Record<string, unknown> } | null = null;
+        try {
+          body = (await request.json()) as {
+            userPublicKey?: string;
+            quoteResponse?: Record<string, unknown>;
+          };
+        } catch {
+          return jsonResponse({ ok: false, error: 'Invalid JSON request body' }, 400);
+        }
+        const userPublicKey = (body?.userPublicKey ?? '').trim();
+        const quoteResponse = body?.quoteResponse;
+        if (!isValidSolanaAddress(userPublicKey)) {
+          return jsonResponse({ ok: false, error: 'Invalid userPublicKey' }, 400);
+        }
+        if (!quoteResponse || typeof quoteResponse !== 'object' || !quoteResponse.outAmount) {
+          return jsonResponse({ ok: false, error: 'Missing valid quoteResponse from /api/quote' }, 400);
+        }
+        const swapPayload = JSON.stringify({
+          quoteResponse,
+          userPublicKey,
+          wrapAndUnwrapSol: true,
+          dynamicComputeUnitLimit: true,
+          prioritizationFeeLamports: 'auto',
+        });
+        const swapEndpoints = [
+          'https://lite-api.jup.ag/swap/v1/swap',
+          'https://api.jup.ag/swap/v1/swap',
+        ];
+        let swapData: {
+          swapTransaction?: string;
+          lastValidBlockHeight?: number;
+          prioritizationFeeLamports?: number;
+        } | null = null;
+        let lastErr = 'Jupiter swap build failed';
+        for (const endpoint of swapEndpoints) {
+          try {
+            const jupSwapRes = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: swapPayload,
+              signal: AbortSignal.timeout(8000),
+            });
+            if (jupSwapRes.ok) {
+              const parsed = (await jupSwapRes.json()) as {
+                swapTransaction?: string;
+                lastValidBlockHeight?: number;
+                prioritizationFeeLamports?: number;
+              };
+              if (parsed.swapTransaction) {
+                swapData = parsed;
+                break;
+              }
+            } else {
+              const errText = await jupSwapRes.text().catch(() => '');
+              lastErr = `Jupiter swap build failed (${jupSwapRes.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`;
+            }
+          } catch (e) {
+            lastErr = e instanceof Error ? e.message : 'Jupiter swap network error';
+          }
+        }
+        if (!swapData?.swapTransaction) {
+          return jsonResponse({ ok: false, error: lastErr }, 502);
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            swapTransaction: swapData.swapTransaction,
+            lastValidBlockHeight: swapData.lastValidBlockHeight ?? null,
+            prioritizationFeeLamports: swapData.prioritizationFeeLamports ?? null,
+            attribution: COINGECKO_ATTRIBUTION,
+            fetchedAt: new Date().toISOString(),
+          },
+          200,
+          { 'Cache-Control': 'private, no-store' },
         );
       }
 

@@ -14,6 +14,7 @@ import {
   Transaction,
   TransactionInstruction,
 } from '@solana/web3.js'
+import { fetchLatestBlockhash } from '@/src/geiger-api'
 
 export const MEMO_PROGRAM_ID = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 
@@ -178,28 +179,60 @@ export function createMemoInstruction(payer: PublicKey, payload: string): Transa
   })
 }
 
+async function resolveLatestBlockhash(
+  connection: Connection,
+  proxyUrl?: string,
+  cluster?: 'devnet' | 'mainnet-beta',
+): Promise<{
+  latestBlockhash: { blockhash: string; lastValidBlockHeight: number }
+  minContextSlot: number
+}> {
+  if (proxyUrl && cluster) {
+    try {
+      const res = await fetchLatestBlockhash(proxyUrl, cluster)
+      if (res.blockhash && Number.isFinite(res.lastValidBlockHeight)) {
+        return {
+          latestBlockhash: {
+            blockhash: res.blockhash,
+            lastValidBlockHeight: res.lastValidBlockHeight,
+          },
+          minContextSlot: res.minContextSlot || 0,
+        }
+      }
+    } catch {
+      // Fall back to direct RPC connection below
+    }
+  }
+  const {
+    context: { slot: minContextSlot },
+    value: latestBlockhash,
+  } = await connection.getLatestBlockhashAndContext()
+  return { latestBlockhash, minContextSlot }
+}
+
 export async function buildAuditMemoTransaction({
   payer,
   connection,
   mint,
   score,
   liquidityUsd,
+  proxyUrl,
+  cluster,
 }: {
   payer: PublicKey
   connection: Connection
   mint: string
   score: number
   liquidityUsd: number
+  proxyUrl?: string
+  cluster?: 'devnet' | 'mainnet-beta'
 }): Promise<{
   transaction: Transaction
   memoPayload: string
   latestBlockhash: { blockhash: string; lastValidBlockHeight: number }
   minContextSlot: number
 }> {
-  const {
-    context: { slot: minContextSlot },
-    value: latestBlockhash,
-  } = await connection.getLatestBlockhashAndContext()
+  const { latestBlockhash, minContextSlot } = await resolveLatestBlockhash(connection, proxyUrl, cluster)
 
   const roundedLiq = Math.max(0, Math.round(liquidityUsd || 0))
   const memoPayload = `GEIGER|MINT:${mint}|RISK:${Math.round(score)}|LIQ:${roundedLiq}|CG`
@@ -224,21 +257,22 @@ export async function buildSolanaPayTransaction({
   connection,
   payload,
   riskScore,
+  proxyUrl,
+  cluster,
 }: {
   payer: PublicKey
   connection: Connection
   payload: SolanaPayPayload
   riskScore: number
+  proxyUrl?: string
+  cluster?: 'devnet' | 'mainnet-beta'
 }): Promise<{
   transaction: Transaction
   memoPayload: string
   latestBlockhash: { blockhash: string; lastValidBlockHeight: number }
   minContextSlot: number
 }> {
-  const {
-    context: { slot: minContextSlot },
-    value: latestBlockhash,
-  } = await connection.getLatestBlockhashAndContext()
+  const { latestBlockhash, minContextSlot } = await resolveLatestBlockhash(connection, proxyUrl, cluster)
 
   const recipientPubkey = new PublicKey(payload.recipient)
   const transaction = new Transaction({
