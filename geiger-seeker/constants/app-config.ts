@@ -4,7 +4,7 @@ import { ClusterNetwork } from '@/components/cluster/cluster-network'
 
 export class AppConfig {
   static name = 'GEIGER'
-  static uri = 'https://geiger-seeker.app'
+  static uri = 'https://geiger-seeker-proxy.agoenkcoeg4.workers.dev'
   static clusters: Cluster[] = [
     {
       id: 'solana:devnet',

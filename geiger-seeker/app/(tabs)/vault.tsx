@@ -172,9 +172,13 @@ export default function VaultScreen() {
 
   const handleSaveProxy = async () => {
     triggerKeycapClick()
+    const target = proxyInput.trim()
+    if (!/^https?:\/\/.+/i.test(target)) {
+      showToast('INVALID PROXY URL', 'Enter a valid http:// or https:// proxy origin.', 'hazard')
+      return
+    }
     setPinging(true)
     try {
-      const target = proxyInput.trim()
       await setProxyUrl(target)
       setProxyDraft(null)
       const ok = await pingProxy(target)

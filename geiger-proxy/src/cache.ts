@@ -17,10 +17,12 @@ export class TtlCache {
   private readonly inflight = new Map<string, Promise<unknown>>();
   private readonly freshTtlMs: number;
   private readonly staleTtlMs: number;
+  private readonly maxEntries: number;
 
-  constructor(freshTtlMs = 25_000, staleTtlMs = 900_000) {
+  constructor(freshTtlMs = 25_000, staleTtlMs = 900_000, maxEntries = 500) {
     this.freshTtlMs = freshTtlMs;
     this.staleTtlMs = Math.max(freshTtlMs, staleTtlMs);
+    this.maxEntries = maxEntries;
   }
 
   size(): number {
@@ -37,7 +39,11 @@ export class TtlCache {
     }
   }
 
-  async getOrFetch<T>(key: string, fetcher: () => Promise<T>): Promise<CacheFetchResult<T>> {
+  async getOrFetch<T>(
+    key: string,
+    fetcher: () => Promise<T>,
+    shouldCache: (val: T) => boolean = () => true,
+  ): Promise<CacheFetchResult<T>> {
     const now = Date.now();
     const existing = this.store.get(key) as CacheEntry<T> | undefined;
 
@@ -47,14 +53,14 @@ export class TtlCache {
         return { value: existing.value, cacheStatus: 'hit' };
       }
       if (age <= this.staleTtlMs) {
-        this.revalidateInBackground(key, fetcher);
+        this.revalidateInBackground(key, fetcher, shouldCache);
         return { value: existing.value, cacheStatus: 'stale' };
       }
       this.store.delete(key);
     }
 
     try {
-      const freshValue = await this.dedupedFetch(key, fetcher);
+      const freshValue = await this.dedupedFetch(key, fetcher, shouldCache);
       return { value: freshValue, cacheStatus: 'miss' };
     } catch (error) {
       // Last-chance stale fallback if entry aged while awaiting upstream
@@ -65,20 +71,37 @@ export class TtlCache {
     }
   }
 
-  private revalidateInBackground<T>(key: string, fetcher: () => Promise<T>): void {
+  private revalidateInBackground<T>(
+    key: string,
+    fetcher: () => Promise<T>,
+    shouldCache: (val: T) => boolean,
+  ): void {
     if (this.inflight.has(key)) return;
-    void this.dedupedFetch(key, fetcher).catch(() => {
+    void this.dedupedFetch(key, fetcher, shouldCache).catch(() => {
       // Keep stale entry silently until next successful refresh
     });
   }
 
-  private dedupedFetch<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  private dedupedFetch<T>(
+    key: string,
+    fetcher: () => Promise<T>,
+    shouldCache: (val: T) => boolean,
+  ): Promise<T> {
     const active = this.inflight.get(key) as Promise<T> | undefined;
     if (active) return active;
 
     const promise = fetcher()
       .then((value) => {
-        this.store.set(key, { value, storedAt: Date.now() });
+        if (shouldCache(value)) {
+          if (this.store.size >= this.maxEntries) {
+            this.pruneExpired();
+            if (this.store.size >= this.maxEntries) {
+              const oldest = this.store.keys().next().value;
+              if (oldest !== undefined) this.store.delete(oldest);
+            }
+          }
+          this.store.set(key, { value, storedAt: Date.now() });
+        }
         return value;
       })
       .finally(() => {

@@ -99,6 +99,7 @@ export default function ReticleScreen() {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<'factors' | 'trades'>('factors')
+  const auditRequestIdRef = useRef<number>(0)
 
   // Camera lens HUD
   const [cameraPermission, requestCameraPermission] = useCameraPermissions()
@@ -128,10 +129,13 @@ export default function ReticleScreen() {
   // Fetch token audit + OHLCV + trades (callable from Retry button)
   const runAudit = useCallback(
     async (mintToAudit: string, fireHaptics = true) => {
+      const reqId = ++auditRequestIdRef.current
       setLoading(true)
       setErrorMsg(null)
+      setAudit((prev) => (prev?.token.mint === mintToAudit ? prev : null))
       try {
         const res = await fetchTokenAudit(proxyUrl, mintToAudit)
+        if (auditRequestIdRef.current !== reqId) return
         setAudit(res)
         if (fireHaptics) {
           triggerRadiationHaptic(res.radiation.level)
@@ -141,6 +145,7 @@ export default function ReticleScreen() {
             fetchPoolOhlcv(proxyUrl, res.topPool.address),
             fetchPoolTrades(proxyUrl, res.topPool.address),
           ])
+          if (auditRequestIdRef.current !== reqId) return
           if (ohlcvRes.status === 'fulfilled') setCandles(ohlcvRes.value.candles)
           else setCandles([])
           if (tradesRes.status === 'fulfilled') setTrades(tradesRes.value.trades)
@@ -150,24 +155,32 @@ export default function ReticleScreen() {
           setTrades([])
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to audit token via proxy')
+        if (auditRequestIdRef.current === reqId) {
+          setAudit(null)
+          setCandles([])
+          setTrades([])
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to audit token via proxy')
+        }
       } finally {
-        setLoading(false)
+        if (auditRequestIdRef.current === reqId) setLoading(false)
       }
     },
     [proxyUrl],
   )
 
   useEffect(() => {
-    let active = true
+    const reqId = ++auditRequestIdRef.current
     ;(async () => {
       await Promise.resolve()
-      if (!active) return
+      if (auditRequestIdRef.current !== reqId) return
+      setAudit(null)
+      setCandles([])
+      setTrades([])
       setLoading(true)
       setErrorMsg(null)
       try {
         const res = await fetchTokenAudit(proxyUrl, activeMint)
-        if (!active) return
+        if (auditRequestIdRef.current !== reqId) return
         setAudit(res)
         triggerRadiationHaptic(res.radiation.level)
         if (res.topPool?.address) {
@@ -175,7 +188,7 @@ export default function ReticleScreen() {
             fetchPoolOhlcv(proxyUrl, res.topPool.address),
             fetchPoolTrades(proxyUrl, res.topPool.address),
           ])
-          if (!active) return
+          if (auditRequestIdRef.current !== reqId) return
           if (ohlcvRes.status === 'fulfilled') setCandles(ohlcvRes.value.candles)
           else setCandles([])
           if (tradesRes.status === 'fulfilled') setTrades(tradesRes.value.trades)
@@ -185,13 +198,18 @@ export default function ReticleScreen() {
           setTrades([])
         }
       } catch (err) {
-        if (active) setErrorMsg(err instanceof Error ? err.message : 'Unable to audit token via proxy')
+        if (auditRequestIdRef.current === reqId) {
+          setAudit(null)
+          setCandles([])
+          setTrades([])
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to audit token via proxy')
+        }
       } finally {
-        if (active) setLoading(false)
+        if (auditRequestIdRef.current === reqId) setLoading(false)
       }
     })()
     return () => {
-      active = false
+      auditRequestIdRef.current += 1
     }
   }, [activeMint, proxyUrl])
 
@@ -361,15 +379,21 @@ export default function ReticleScreen() {
         return
       }
 
+      const matchedAudit = audit?.token.mint === activeMint ? audit : null
+      if (!activePayRequest && !matchedAudit) {
+        showToast('AUDIT REQUIRED', 'Wait for live token telemetry before stamping on-chain.', 'caution')
+        return
+      }
+
       let signerPubkey = account?.publicKey
       if (!signerPubkey) {
         const connected = await connect()
         signerPubkey = connected.publicKey
       }
 
-      const score = audit?.radiation.score ?? 50
-      const level = audit?.radiation.level ?? 'CAUTION'
-      const symbol = audit?.token.symbol ?? truncateMint(activeMint, 3, 3)
+      const score = matchedAudit?.radiation.score ?? 50
+      const level = matchedAudit?.radiation.level ?? 'CAUTION'
+      const symbol = matchedAudit?.token.symbol ?? truncateMint(activeMint, 3, 3)
 
       if (activePayRequest) {
         const { transaction, memoPayload, latestBlockhash, minContextSlot } = await buildSolanaPayTransaction({
@@ -379,7 +403,7 @@ export default function ReticleScreen() {
           riskScore: score,
         })
         const signature = await signAndSendTransaction(transaction, minContextSlot)
-        await connection.confirmTransaction({ signature, ...latestBlockhash }, 'confirmed')
+        // Persist receipt immediately once broadcast so RPC confirm timeouts never drop the signature
         addReceipt({
           kind: 'pay',
           symbol,
@@ -394,17 +418,25 @@ export default function ReticleScreen() {
           recipient: activePayRequest.recipient,
         })
         setActivePayRequest(null)
-        showToast('AUDITED PAY CONFIRMED', `Tx ${truncateMint(signature, 6, 6)} logged in Vault`, 'clean')
+        try {
+          await connection.confirmTransaction({ signature, ...latestBlockhash }, 'confirmed')
+          showToast('AUDITED PAY CONFIRMED', `Tx ${truncateMint(signature, 6, 6)} logged in Vault`, 'clean')
+        } catch {
+          showToast(
+            'AUDITED PAY BROADCAST',
+            `Tx ${truncateMint(signature, 6, 6)} saved in Vault (confirming)`,
+            'caution',
+          )
+        }
       } else {
         const { transaction, memoPayload, latestBlockhash, minContextSlot } = await buildAuditMemoTransaction({
           payer: signerPubkey,
           connection,
           mint: activeMint,
           score,
-          liquidityUsd: audit?.topPool?.reserveUsd ?? 0,
+          liquidityUsd: matchedAudit?.topPool?.reserveUsd ?? 0,
         })
         const signature = await signAndSendTransaction(transaction, minContextSlot)
-        await connection.confirmTransaction({ signature, ...latestBlockhash }, 'confirmed')
         addReceipt({
           kind: 'memo',
           symbol,
@@ -416,7 +448,16 @@ export default function ReticleScreen() {
           timestamp: new Date().toISOString(),
           memoPayload,
         })
-        showToast('ON-CHAIN AUDIT STAMPED', `SPL Memo ${truncateMint(signature, 6, 6)} logged in Vault`, 'clean')
+        try {
+          await connection.confirmTransaction({ signature, ...latestBlockhash }, 'confirmed')
+          showToast('ON-CHAIN AUDIT STAMPED', `SPL Memo ${truncateMint(signature, 6, 6)} logged in Vault`, 'clean')
+        } catch {
+          showToast(
+            'AUDIT STAMP BROADCAST',
+            `SPL Memo ${truncateMint(signature, 6, 6)} saved in Vault (confirming)`,
+            'caution',
+          )
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'MWA signing canceled or failed'
@@ -490,7 +531,12 @@ export default function ReticleScreen() {
   const buys1h = audit?.topPool?.buys1h ?? 0
   const sells1h = audit?.topPool?.sells1h ?? 0
   const total1h = buys1h + sells1h
-  const buyPct = total1h > 0 ? Math.round((buys1h / total1h) * 100) : 50
+  const buyPct =
+    total1h > 0
+      ? Math.round((buys1h / total1h) * 100)
+      : audit?.topPool?.sellPressurePct !== undefined
+        ? Math.max(0, Math.min(100, 100 - audit.topPool.sellPressurePct))
+        : 50
   const sellPct = 100 - buyPct
 
   const score = audit?.radiation.score ?? 0
@@ -928,8 +974,11 @@ export default function ReticleScreen() {
           <Pressable
             onPressIn={handleHoldIn}
             onPressOut={handleHoldOut}
-            disabled={signing}
-            style={styles.heroOrangeBtn}
+            disabled={signing || loading || (!activePayRequest && audit?.token.mint !== activeMint)}
+            style={[
+              styles.heroOrangeBtn,
+              (loading || (!activePayRequest && audit?.token.mint !== activeMint)) && { opacity: 0.6 },
+            ]}
           >
             <View style={[styles.holdFill, { width: `${Math.round(holdProgress * 100)}%` }]} />
             <View style={styles.heroOrangeInner}>
@@ -1080,6 +1129,8 @@ export default function ReticleScreen() {
                 </View>
                 <Text style={[TABULAR_NUMS, styles.targetMint]}>PAY ›</Text>
               </Pressable>
+
+              <CoinGeckoFooter url={audit?.attribution?.url} />
             </ScrollView>
           </View>
         </View>

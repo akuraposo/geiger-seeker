@@ -57,8 +57,10 @@ export function createApp(): Express {
         return;
       }
 
-      const { value, cacheStatus } = await cache.getOrFetch(`token:${mint}`, () =>
-        getTokenAudit(mint),
+      const { value, cacheStatus } = await cache.getOrFetch(
+        `token:${mint}`,
+        () => getTokenAudit(mint),
+        (val) => val.rpcAudit.tokenProgram !== 'unknown',
       );
       sendCacheHeader(res, cacheStatus, 30);
       res.json(value);

@@ -8,6 +8,7 @@ import type {
 
 export interface RadiationInput {
   reserveUsd: number | null;
+  volume24hUsd?: number;
   ageHours: number | null;
   buys1h: number;
   sells1h: number;
@@ -29,7 +30,7 @@ function severityFromPoints(points: number, cautionAt: number, hazardAt: number)
   return 'clean';
 }
 
-function scoreLiquidity(reserveUsd: number | null): RadiationFactor {
+function scoreLiquidity(reserveUsd: number | null, volume24hUsd?: number): RadiationFactor {
   const maxPoints = 25;
   if (reserveUsd === null || !Number.isFinite(reserveUsd)) {
     return {
@@ -52,6 +53,9 @@ function scoreLiquidity(reserveUsd: number | null): RadiationFactor {
   } else if (reserveUsd < 250_000) {
     points = 7;
     detail = `Moderate pool depth ($${Math.round(reserveUsd).toLocaleString('en-US')} < $250k)`;
+  } else if (volume24hUsd !== undefined && Number.isFinite(volume24hUsd) && volume24hUsd < 1_000) {
+    points = 16;
+    detail = `Nominal CLMM reserve ($${Math.round(reserveUsd).toLocaleString('en-US')}) with negligible 24h volume`;
   }
   return {
     id: 'liquidity',
@@ -123,12 +127,15 @@ function scoreSellPressure(
   const pct = Math.round(ratio * 100);
   let points = 0;
   let detail = `Balanced ${windowLabel} order flow (${pct}% sells)`;
-  if (ratio > 0.7) {
+  if (ratio > 0.7 && total >= 5) {
     points = 20;
     detail = `Heavy ${windowLabel} sell dominance (${pct}% sells > 70%)`;
   } else if (ratio > 0.58) {
     points = 10;
-    detail = `Elevated ${windowLabel} sell pressure (${pct}% sells > 58%)`;
+    detail =
+      total < 5
+        ? `Low-sample ${windowLabel} sell skew (${sells}/${total} swaps)`
+        : `Elevated ${windowLabel} sell pressure (${pct}% sells > 58%)`;
   }
 
   return {
@@ -221,7 +228,7 @@ function scoreHoldersAndTrust(top10HolderPct: number | null, verifiedInfo: boole
  */
 export function computeRadiationScore(input: RadiationInput): RadiationReport {
   const factors: RadiationFactor[] = [
-    scoreLiquidity(input.reserveUsd),
+    scoreLiquidity(input.reserveUsd, input.volume24hUsd),
     scorePoolAge(input.ageHours),
     scoreSellPressure(input.buys1h, input.sells1h, input.buys24h, input.sells24h),
     scoreRpcAuthorities(input.rpcAudit),

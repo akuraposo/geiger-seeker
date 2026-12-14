@@ -4,6 +4,7 @@ import {
   addNotificationResponseReceivedListener,
   getLastNotificationResponseAsync,
   NotificationResponse,
+  setNotificationHandler,
 } from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
@@ -18,6 +19,18 @@ import { GEIGER } from '@/constants/geiger-theme'
 import { useGeigerStore } from '@/src/geiger-store'
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined)
+
+if (Platform.OS !== 'web') {
+  setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  })
+}
 
 function NotificationDeepLinkBridge() {
   const router = useRouter()

@@ -8,7 +8,7 @@ import { GeigerProvider } from '@/src/geiger-store'
 
 const identity = {
   name: 'GEIGER',
-  uri: 'https://geiger-seeker.app',
+  uri: 'https://geiger-seeker-proxy.agoenkcoeg4.workers.dev',
 }
 
 const queryClient = new QueryClient()

@@ -30,7 +30,47 @@ interface CfCacheStorage {
 
 const MAX_MEM_ENTRIES = 200;
 const memCache = new Map<string, { value: unknown; storedAt: number }>();
+const ipRateMap = new Map<string, { count: number; windowStart: number }>();
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQ = 120;
 let firstRequestAtMs = 0;
+
+function safeDecodeURIComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return null;
+  }
+}
+
+function isRateLimited(request: Request): boolean {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anon';
+  const now = Date.now();
+  const entry = ipRateMap.get(ip);
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    if (ipRateMap.size >= 500) {
+      const oldest = ipRateMap.keys().next().value;
+      if (oldest !== undefined) ipRateMap.delete(oldest);
+    }
+    ipRateMap.set(ip, { count: 1, windowStart: now });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > RATE_LIMIT_MAX_REQ;
+}
+
+const ASSET_LINKS_JSON = [
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.geiger.seeker',
+      sha256_cert_fingerprints: [
+        '2F:8D:58:66:A5:CF:0E:0F:DB:E1:22:D5:A6:93:66:4A:72:5E:94:29:36:4C:DF:26:90:45:16:63:0A:EF:A3:6B',
+      ],
+    },
+  },
+];
 
 function setBoundedMemCache(key: string, value: unknown): void {
   if (memCache.size >= MAX_MEM_ENTRIES) {
@@ -122,9 +162,11 @@ async function cachedEdgeJson<T>(
   fetcher: () => Promise<T>,
   shouldCache: (val: T) => boolean = () => true,
 ): Promise<Response> {
-  // 1. Check Cloudflare global Edge Cache (caches.default) first
+  // 1. Check Cloudflare global Edge Cache (caches.default) first using canonical cache key URL
   const edgeCache = (globalThis as unknown as { caches?: CfCacheStorage }).caches?.default;
-  const cacheReq = new Request(request.url, { method: 'GET' });
+  const cacheReq = new Request(`https://geiger-cache.internal/${encodeURIComponent(key)}`, {
+    method: 'GET',
+  });
   if (edgeCache) {
     const edgeHit = await edgeCache.match(cacheReq);
     if (edgeHit) {
@@ -184,6 +226,18 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
+    if (path === '/.well-known/assetlinks.json') {
+      return jsonResponse(ASSET_LINKS_JSON, 200, { 'Cache-Control': 'public, max-age=3600' });
+    }
+
+    if (path.startsWith('/api/') && isRateLimited(request)) {
+      return jsonResponse(
+        { ok: false, error: 'Rate limit exceeded. Please retry in a moment.' },
+        429,
+        { 'Retry-After': '15' },
+      );
+    }
+
     try {
       if (path === '/') {
         return new Response(LANDING_HTML, {
@@ -213,8 +267,8 @@ export default {
       // 2. GET /api/token/:mint (skip caching if Solana RPC returned unknown to avoid 429 cache poisoning)
       const tokenMatch = path.match(/^\/api\/token\/([^/]+)$/);
       if (tokenMatch) {
-        const mint = decodeURIComponent(tokenMatch[1]).trim();
-        if (!isValidSolanaAddress(mint)) {
+        const mint = safeDecodeURIComponent(tokenMatch[1]);
+        if (!mint || !isValidSolanaAddress(mint)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana mint address' }, 400);
         }
         return await cachedEdgeJson(
@@ -230,8 +284,8 @@ export default {
       // 3. GET /api/pool/:pool/ohlcv
       const ohlcvMatch = path.match(/^\/api\/pool\/([^/]+)\/ohlcv$/);
       if (ohlcvMatch) {
-        const pool = decodeURIComponent(ohlcvMatch[1]).trim();
-        if (!isValidSolanaAddress(pool)) {
+        const pool = safeDecodeURIComponent(ohlcvMatch[1]);
+        if (!pool || !isValidSolanaAddress(pool)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
         }
         return await cachedEdgeJson(request, ctx, `ohlcv:${pool}`, 60, () => getPoolOhlcv(pool));
@@ -240,8 +294,8 @@ export default {
       // 4. GET /api/pool/:pool/trades
       const tradesMatch = path.match(/^\/api\/pool\/([^/]+)\/trades$/);
       if (tradesMatch) {
-        const pool = decodeURIComponent(tradesMatch[1]).trim();
-        if (!isValidSolanaAddress(pool)) {
+        const pool = safeDecodeURIComponent(tradesMatch[1]);
+        if (!pool || !isValidSolanaAddress(pool)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana pool address' }, 400);
         }
         return await cachedEdgeJson(request, ctx, `trades:${pool}`, 25, () => getPoolTrades(pool));
@@ -290,8 +344,8 @@ export default {
       // 8. GET /api/wallet/:address/seeker?cluster=devnet|mainnet-beta
       const walletMatch = path.match(/^\/api\/wallet\/([^/]+)\/seeker$/);
       if (walletMatch) {
-        const address = decodeURIComponent(walletMatch[1]).trim();
-        if (!isValidSolanaAddress(address)) {
+        const address = safeDecodeURIComponent(walletMatch[1]);
+        if (!address || !isValidSolanaAddress(address)) {
           return jsonResponse({ ok: false, error: 'Invalid Solana wallet address' }, 400);
         }
         const rawCluster = (url.searchParams.get('cluster') ?? 'devnet').toLowerCase();
@@ -301,24 +355,31 @@ export default {
             400,
           );
         }
-        return await cachedEdgeJson(request, ctx, `wallet:${rawCluster}:${address}`, 20, async () => {
-          const status = await getWalletSeekerStatus(address, rawCluster);
-          const mode = getConfiguredMode();
-          return {
-            ok: true as const,
-            source:
-              mode === 'pro'
-                ? ('coingecko-pro' as const)
-                : mode === 'demo'
-                  ? ('coingecko-demo' as const)
-                  : ('coingecko-public' as const),
-            attribution: COINGECKO_ATTRIBUTION,
-            fetchedAt: new Date().toISOString(),
-            address,
-            cluster: rawCluster,
-            ...status,
-          };
-        });
+        return await cachedEdgeJson(
+          request,
+          ctx,
+          `wallet:${rawCluster}:${address}`,
+          20,
+          async () => {
+            const status = await getWalletSeekerStatus(address, rawCluster);
+            const mode = getConfiguredMode();
+            return {
+              ok: true as const,
+              source:
+                mode === 'pro'
+                  ? ('coingecko-pro' as const)
+                  : mode === 'demo'
+                    ? ('coingecko-demo' as const)
+                    : ('coingecko-public' as const),
+              attribution: COINGECKO_ATTRIBUTION,
+              fetchedAt: new Date().toISOString(),
+              address,
+              cluster: rawCluster,
+              ...status,
+            };
+          },
+          (val) => !val.rpcDegraded,
+        );
       }
 
       return jsonResponse({ ok: false, error: 'Not found' }, 404);

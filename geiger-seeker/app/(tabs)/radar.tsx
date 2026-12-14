@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { Accelerometer } from 'expo-sensors'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -32,9 +32,11 @@ export default function RadarScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [sweepStatus, setSweepStatus] = useState<'READY' | 'SWEEPING'>('READY')
   const lastShakeRef = useRef<number>(0)
+  const loadReqIdRef = useRef<number>(0)
 
   const loadPools = useCallback(
     async (activeTab: 'trending' | 'new', searchStr = '', withPulse = false) => {
+      const reqId = ++loadReqIdRef.current
       setLoading(true)
       setSweepStatus('SWEEPING')
       setErrorMsg(null)
@@ -48,12 +50,17 @@ export default function RadarScreen() {
           return
         }
         const res = trimmed ? await searchTokens(proxyUrl, trimmed) : await fetchRadarPools(proxyUrl, activeTab)
+        if (loadReqIdRef.current !== reqId) return
         setPools(res.pools)
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to reach geiger-proxy')
+        if (loadReqIdRef.current === reqId) {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to reach geiger-proxy')
+        }
       } finally {
-        setLoading(false)
-        setSweepStatus('READY')
+        if (loadReqIdRef.current === reqId) {
+          setLoading(false)
+          setSweepStatus('READY')
+        }
       }
     },
     [proxyUrl, router, setActiveMint],
@@ -84,29 +91,31 @@ export default function RadarScreen() {
     }
   }, [tab, proxyUrl])
 
-  // Real Accelerometer Shake-to-Sweep listener (native Android/iOS only)
-  useEffect(() => {
-    if (Platform.OS === 'web') return
-    let subscription: { remove: () => void } | null = null
-    try {
-      Accelerometer.setUpdateInterval(150)
-      subscription = Accelerometer.addListener(({ x, y, z }) => {
-        const magnitude = Math.sqrt(x * x + y * y + z * z)
-        const now = Date.now()
-        if (magnitude > 1.85 && now - lastShakeRef.current > 2000) {
-          lastShakeRef.current = now
-          showToast('SHAKE DETECTED', 'Sweeping live CoinGecko Solana pools...', 'info')
-          refreshFx()
-          loadPools(tab, query, true)
-        }
-      })
-    } catch {
-      // Ignore accelerometer unsupported in headless emulator
-    }
-    return () => {
-      subscription?.remove()
-    }
-  }, [tab, query, loadPools, refreshFx, showToast])
+  // Real Accelerometer Shake-to-Sweep listener (native Android/iOS only, active ONLY when Radar tab is focused)
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS === 'web') return undefined
+      let subscription: { remove: () => void } | null = null
+      try {
+        Accelerometer.setUpdateInterval(150)
+        subscription = Accelerometer.addListener(({ x, y, z }) => {
+          const magnitude = Math.sqrt(x * x + y * y + z * z)
+          const now = Date.now()
+          if (magnitude > 1.85 && now - lastShakeRef.current > 2000) {
+            lastShakeRef.current = now
+            showToast('SHAKE DETECTED', 'Sweeping live CoinGecko Solana pools...', 'info')
+            refreshFx()
+            loadPools(tab, query, true)
+          }
+        })
+      } catch {
+        // Ignore accelerometer unsupported in headless emulator
+      }
+      return () => {
+        subscription?.remove()
+      }
+    }, [tab, query, loadPools, refreshFx, showToast]),
+  )
 
   const handleCycleFiat = () => {
     triggerKeycapClick()

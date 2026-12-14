@@ -67,7 +67,7 @@ Alongside the CoinGecko routes, `geiger-proxy` serves `GET /health` for proxy mo
 - Pool age (0-15 pts): Created `< 24h` ago (`+15`), `< 7d` ago (`+8`), `>= 7d` (`0`).
 - Sell-pressure imbalance (0-20 pts): `sells / (buys + sells)` ratio `> 0.70` (`+20`), `> 0.58` (`+10`).
 - Mint, freeze, and Token-2022 extensions (0-25 pts): Active `mintAuthority` (`+8`), active `freezeAuthority` (`+8`), active Token-2022 `PermanentDelegate` or `TransferFeeConfig > 5%` (`+9`).
-- Holder concentration and metadata verification (0-15 pts): Top-10 non-LP holder share `> 50%` (`+10`) or `> 30%` (`+5`); unverified token metadata (`+5`).
+- Holder concentration and metadata verification (0-15 pts): Top-10 token account concentration (via `getTokenLargestAccounts`) `> 50%` (`+10`) or `> 30%` (`+5`); unverified token metadata (`+5`).
 
 ### CoinGecko attribution
 
@@ -92,7 +92,7 @@ seeker-coingecko/
 ├── design/                 # Industrial UI design system & screen specs
 ├── scripts/                # Live end-to-end proxy verification script (verify-live-proxy.mjs)
 ├── .env.example            # Workspace environment template (zero secrets committed)
-├── LICENSE                 # MIT license
+├── LICENSE                 # Apache License 2.0
 └── README.md
 ```
 
@@ -114,7 +114,8 @@ You do not need a paid API key to run GEIGER locally. `geiger-proxy` uses CoinGe
 cp geiger-proxy/.env.example geiger-proxy/.env
 # Optional: set COINGECKO_API_KEY, COINGECKO_PLAN=demo|pro, SOLANA_RPC_URL, and SOLANA_DEVNET_RPC_URL
 
-# 2. Optional mobile client override (defaults to http://10.0.2.2:8787 on Android Emulator)
+# 2. Optional mobile client override (defaults to the live Cloudflare Worker:
+#    https://geiger-seeker-proxy.agoenkcoeg4.workers.dev)
 # You can also change the Proxy URL live inside the app's Vault tab without rebuilding.
 echo "EXPO_PUBLIC_PROXY_URL=http://10.0.2.2:8787" > geiger-seeker/.env
 ```
@@ -178,8 +179,8 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 ## Judge testing guide (Android Emulator and Fake Wallet)
 
-1. Install Solana Mobile Fake Wallet (or Phantom/Solflare) and the `GEIGER` APK on the Android Emulator. Confirm `geiger-proxy` is running at `http://10.0.2.2:8787` or set a hosted proxy URL in `Vault`.
-2. Launch GEIGER (no login required). Open Lens Targets on `Reticle` and select `JUP` or `SKR` to see a `CLEAN` score, green LED, single light tap, and deep CoinGecko pool liquidity. Next, select the live New Hazard Pool target to compare a `HAZARD` score, red LED, rapid vibration burst, thin reserves, and authority breakdown.
+1. Install Solana Mobile Fake Wallet (or Phantom/Solflare) and the `GEIGER` APK on the Android Emulator or Solana Seeker. The release APK connects zero-setup to the live Cloudflare Worker (`https://geiger-seeker-proxy.agoenkcoeg4.workers.dev`); you can optionally point it to a local `geiger-proxy` (`http://10.0.2.2:8787`) in `Vault`.
+2. Launch GEIGER (no login required). Open Lens Targets on `Reticle` and select `JUP` or `BONK` to see a `CLEAN` score, green LED, single light tap, and deep CoinGecko pool liquidity (`SKR` dynamically reflects live 1h order flow and active mint authority). Next, select the live New Hazard Pool target to compare a `HAZARD` score, red LED, rapid vibration burst, thin reserves, and authority breakdown.
 3. Open `Radar` and tap Sweep (or trigger an emulator shake event) to load live CoinGecko `Trending Pools` and `New Pools`. Tap any pool to open it in `Reticle`, then tap Arm Sentinel. Switch to `Sentinel` and press Fire Test Alert to trigger the native Android notification and deep-link back to `Reticle`.
 4. Open `Vault`, set the cluster toggle to `DEVNET`, and tap Connect / Reauthorize MWA to approve the session in Fake Wallet. Tap Devnet Airdrop (+1 SOL) if the wallet needs gas. Return to `Reticle`, press and hold Hold to Stamp Audit (MWA), approve the transaction in Fake Wallet, and tap the saved receipt in `Vault` to view the SPL Memo transaction on Solana Explorer (`?cluster=devnet`).
 

@@ -168,10 +168,7 @@ function parseToken2022Extensions(
       }
     }
 
-    if (
-      (name === 'tokenGroupMember' && state.group === SGT_GROUP_ADDRESS) ||
-      (name === 'groupMemberPointer' && state.groupAddress === SGT_GROUP_ADDRESS)
-    ) {
+    if (name === 'tokenGroupMember' && state.group === SGT_GROUP_ADDRESS) {
       hasSgtGroup = true;
     }
   }
@@ -259,6 +256,7 @@ export async function getWalletSeekerStatus(
   sgtVerified: boolean;
   sgtDetail: string;
   skrBalance: number;
+  rpcDegraded: boolean;
 }> {
   const [balRes, t22Res, skrRes] = await Promise.all([
     rpcCall<{ value: number }>(cluster, 'getBalance', [address]),
@@ -273,6 +271,8 @@ export async function getWalletSeekerStatus(
       { encoding: 'jsonParsed' },
     ]),
   ]);
+
+  const rpcDegraded = t22Res === null || skrRes === null;
 
   const solBalance =
     typeof balRes?.value === 'number' ? Number((balRes.value / 1_000_000_000).toFixed(6)) : 0;
@@ -300,7 +300,10 @@ export async function getWalletSeekerStatus(
   );
 
   let sgtVerified = false;
-  let sgtDetail = 'No SGT Token-2022 detected on Mainnet (Emulator / Non-SGT Preview Mode)';
+  let sgtDetail =
+    t22Res === null
+      ? 'Mainnet RPC temporarily unavailable — tap Refresh to retry'
+      : 'No SGT Token-2022 detected on Mainnet (Emulator / Non-SGT Preview Mode)';
 
   for (let i = 0; i < t22Mints.length && !sgtVerified; i += 50) {
     const batch = t22Mints.slice(i, i + 50);
@@ -322,5 +325,5 @@ export async function getWalletSeekerStatus(
     }
   }
 
-  return { solBalance, sgtVerified, sgtDetail, skrBalance };
+  return { solBalance, sgtVerified, sgtDetail, skrBalance, rpcDegraded };
 }

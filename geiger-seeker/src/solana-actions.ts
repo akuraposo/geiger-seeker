@@ -48,19 +48,54 @@ export function isValidSolanaPublicKey(value: string): boolean {
   }
 }
 
+function safeDecodeUri(value: string): string | null {
+  try {
+    return decodeURIComponent(value).trim()
+  } catch {
+    return null
+  }
+}
+
+function decimalAmountToBigInt(amount: number, decimals: number): bigint {
+  const fixed = amount.toFixed(Math.min(12, Math.max(0, decimals)))
+  const [wholePart = '0', fracPart = ''] = fixed.split('.')
+  const wholeDigits = wholePart.replace(/\D/g, '') || '0'
+  const fracDigits = fracPart.replace(/\D/g, '').padEnd(decimals, '0').slice(0, decimals)
+  const raw = BigInt(`${wholeDigits}${fracDigits}`)
+  return raw > 0n ? raw : 1n
+}
+
 export function parseSolanaPayUri(rawInput: string): SolanaPayPayload | null {
   const raw = rawInput.trim()
   if (!raw.toLowerCase().startsWith('solana:')) return null
 
   const withoutScheme = raw.slice('solana:'.length)
   const [recipientPart, queryPart = ''] = withoutScheme.split('?')
-  const recipient = decodeURIComponent(recipientPart || '').trim()
-  if (!isValidSolanaPublicKey(recipient)) return null
+  const recipient = safeDecodeUri(recipientPart || '')
+  if (!recipient || !isValidSolanaPublicKey(recipient)) return null
 
   const params = new URLSearchParams(queryPart)
+  const hasPayParams =
+    params.has('amount') ||
+    params.has('spl-token') ||
+    params.has('label') ||
+    params.has('message') ||
+    params.has('reference') ||
+    params.has('memo')
+  if (!hasPayParams) {
+    // Bare solana:<pubkey> QR without payment params should be audited as an address/mint, not coerced to 0.01 SOL pay
+    return null
+  }
+
   const amountRaw = params.get('amount')
-  const parsedAmount = amountRaw ? Number(amountRaw) : 0.01
-  const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01
+  let amount = 0.01
+  if (amountRaw !== null && amountRaw.trim() !== '') {
+    const parsedAmount = Number(amountRaw)
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return null
+    }
+    amount = parsedAmount
+  }
   const splTokenCandidate = params.get('spl-token')?.trim()
   if (splTokenCandidate && !isValidSolanaPublicKey(splTokenCandidate)) {
     return null
@@ -92,6 +127,14 @@ export function parseScanInput(rawInput: string): ParsedScanPayload | null {
   // 1. Solana Pay URI: solana:<recipient>?amount=...&spl-token=...
   const payPayload = parseSolanaPayUri(raw)
   if (payPayload) return payPayload
+
+  // 1b. Bare solana:<pubkey> without payment params -> treat as mint scan
+  if (raw.toLowerCase().startsWith('solana:')) {
+    const bare = safeDecodeUri(raw.slice('solana:'.length).split('?')[0] || '')
+    if (bare && isValidSolanaPublicKey(bare)) {
+      return { kind: 'mint', raw, mint: new PublicKey(bare).toBase58() }
+    }
+  }
 
   // 2. Direct Base58 Solana mint
   if (isValidSolanaPublicKey(raw)) {
@@ -229,8 +272,8 @@ export async function buildSolanaPayTransaction({
     const decimals = parsedDecimals
 
     const senderAta = await getAssociatedTokenAddress(mintPubkey, payer, false, tokenProgramId)
-    const recipientAta = await getAssociatedTokenAddress(mintPubkey, recipientPubkey, false, tokenProgramId)
-    const rawAmount = BigInt(Math.max(1, Math.round(payload.amount * 10 ** decimals)))
+    const recipientAta = await getAssociatedTokenAddress(mintPubkey, recipientPubkey, true, tokenProgramId)
+    const rawAmount = decimalAmountToBigInt(payload.amount, decimals)
 
     const transferIx = createTransferCheckedInstruction(
       senderAta,

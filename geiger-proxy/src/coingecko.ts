@@ -13,6 +13,8 @@ import {
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const USDT_MINT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+const CANONICAL_QUOTES = new Set([SOL_MINT, USDC_MINT, USDT_MINT]);
 
 const PUBLIC_GT_BASE = 'https://api.geckoterminal.com/api/v2';
 const PUBLIC_CG_BASE = 'https://api.coingecko.com/api/v3';
@@ -311,21 +313,21 @@ function normalizeRadarPool(pool: GtPoolRecord): RadarPoolItem | null {
 
   const baseMint = stripNetworkPrefix(pool.relationships?.base_token?.data?.id);
   const quoteMint = stripNetworkPrefix(pool.relationships?.quote_token?.data?.id);
-  const targetMint =
-    baseMint === SOL_MINT && quoteMint && quoteMint !== SOL_MINT && quoteMint !== USDC_MINT
-      ? quoteMint
-      : baseMint || quoteMint;
+  const flipped =
+    CANONICAL_QUOTES.has(baseMint) && Boolean(quoteMint) && !CANONICAL_QUOTES.has(quoteMint);
+  const targetMint = flipped ? quoteMint : baseMint || quoteMint;
   if (!targetMint) return null;
 
   const rawName = attr.name ?? 'UNKNOWN / SOL';
   const parts = rawName.split('/').map((s) => s.trim());
-  const symbol =
-    baseMint === SOL_MINT && parts[1] ? parts[1] : parts[0] || targetMint.slice(0, 6);
+  const symbol = flipped && parts[1] ? parts[1] : parts[0] || targetMint.slice(0, 6);
 
   const reserveUsd = toNum(attr.reserve_in_usd, 0);
   const ageHours = computeAgeHours(attr.pool_created_at);
-  const buys1h = toNum(attr.transactions?.h1?.buys, 0);
-  const sells1h = toNum(attr.transactions?.h1?.sells, 0);
+  const rawBuys1h = toNum(attr.transactions?.h1?.buys, 0);
+  const rawSells1h = toNum(attr.transactions?.h1?.sells, 0);
+  const buys1h = flipped ? rawSells1h : rawBuys1h;
+  const sells1h = flipped ? rawBuys1h : rawSells1h;
   const total1h = buys1h + sells1h;
   const sellPressurePct = total1h > 0 ? Math.round((sells1h / total1h) * 100) : 0;
 
@@ -375,23 +377,53 @@ export async function getTokenAudit(mint: string): Promise<TokenAuditResponse> {
 
   const infoAttr = infoRes.status === 'fulfilled' ? infoRes.value.data.data?.attributes : undefined;
   let poolsList = tokenPayload.included ?? [];
-  if (poolsList.length === 0) {
+  const hasBasePool = poolsList.some(
+    (p) => stripNetworkPrefix(p.relationships?.base_token?.data?.id) === mint,
+  );
+  if (poolsList.length === 0 || !hasBasePool) {
     try {
       const poolsFallback = await fetchOnchain<GtPoolsListResponse>(
         `/networks/solana/tokens/${mint}/pools?page=1`,
       );
-      if (Array.isArray(poolsFallback.data.data)) {
-        poolsList = poolsFallback.data.data;
+      if (Array.isArray(poolsFallback.data.data) && poolsFallback.data.data.length > 0) {
+        const seen = new Set(poolsList.map((p) => p.attributes?.address));
+        for (const p of poolsFallback.data.data) {
+          if (p.attributes?.address && !seen.has(p.attributes.address)) {
+            poolsList.push(p);
+          }
+        }
       }
     } catch {
-      // Proceed with empty poolsList if token has no active pools
+      // Proceed with existing poolsList if fallback fails
     }
   }
 
-  // Choose highest-liquidity pool from /pools?page=1 or ?include=top_pools
-  const sortedPools = [...poolsList].sort(
-    (a, b) => toNum(b.attributes?.reserve_in_usd, 0) - toNum(a.attributes?.reserve_in_usd, 0),
-  );
+  // Rank candidate pools: prefer base-side pools with canonical quotes & real 24h volume
+  // over spoofed/single-sided CLMM pools with inflated nominal reserves (e.g. MONERO / SOL).
+  const poolRank = (pool: GtPoolRecord): number => {
+    const attr = pool.attributes;
+    const reserve = toNum(attr?.reserve_in_usd, 0);
+    const vol24h = toNum(attr?.volume_usd?.h24, 0);
+    const tx1h = toNum(attr?.transactions?.h1?.buys, 0) + toNum(attr?.transactions?.h1?.sells, 0);
+    const tx24h = toNum(attr?.transactions?.h24?.buys, 0) + toNum(attr?.transactions?.h24?.sells, 0);
+    const baseId = stripNetworkPrefix(pool.relationships?.base_token?.data?.id);
+    const quoteId = stripNetworkPrefix(pool.relationships?.quote_token?.data?.id);
+    const isBase = baseId === mint;
+    const hasCanonicalQuote = CANONICAL_QUOTES.has(isBase ? quoteId : baseId);
+    const suspiciousClmm =
+      (reserve >= 250_000 && vol24h < 1_000) || (reserve >= 10_000_000 && tx1h === 0);
+    const effectiveReserve = suspiciousClmm ? Math.min(reserve, 1_000) : reserve;
+
+    let score = Math.log10(effectiveReserve + 10) * 10 + Math.log10(vol24h + 10) * 10;
+    if (isBase) score += 100;
+    if (hasCanonicalQuote) score += 20;
+    if (tx1h > 0) score += 15;
+    if (tx24h >= 10) score += 5;
+    if (suspiciousClmm) score -= 120;
+    return score;
+  };
+
+  const sortedPools = [...poolsList].sort((a, b) => poolRank(b) - poolRank(a));
   const topPoolRaw = sortedPools[0] ?? tokenPayload.included?.[0];
   const topPool = normalizeTopPool(topPoolRaw);
 
@@ -422,9 +454,11 @@ export async function getTokenAudit(mint: string): Promise<TokenAuditResponse> {
     rpc.freezeAuthorityActive = infoAttr.freeze_authority === 'yes';
   }
 
+  const topPoolVol24h = toNum(topPoolRaw?.attributes?.volume_usd?.h24, 0);
   const verifiedInfo = Boolean(infoAttr?.gt_verified || infoAttr?.coingecko_coin_id);
   const radiation = computeRadiationScore({
     reserveUsd: topPool?.reserveUsd ?? null,
+    volume24hUsd: topPoolVol24h,
     ageHours: topPool?.ageHours ?? null,
     buys1h: topPool?.buys1h ?? 0,
     sells1h: topPool?.sells1h ?? 0,

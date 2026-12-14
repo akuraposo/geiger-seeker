@@ -4,11 +4,10 @@ import {
   requestPermissionsAsync,
   scheduleNotificationAsync,
   setNotificationChannelAsync,
-  setNotificationHandler,
 } from 'expo-notifications'
 import { useRouter } from 'expo-router'
-import React, { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
 import { CoinGeckoFooter } from '@/components/geiger/CoinGeckoFooter'
@@ -17,18 +16,6 @@ import { formatPrice, GEIGER, KNOWN_MINTS, TABULAR_NUMS } from '@/constants/geig
 import { fetchTokenAudit } from '@/src/geiger-api'
 import { SentinelThresholds, SentinelWatchItem, useGeigerStore } from '@/src/geiger-store'
 import { triggerKeycapClick, triggerRadiationHaptic } from '@/src/haptics'
-
-if (Platform.OS !== 'web') {
-  setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
-  })
-}
 
 function formatUtcClock(date: Date): string {
   return `${date.toISOString().slice(11, 19)} UTC`
@@ -95,7 +82,7 @@ export default function SentinelScreen() {
                 sound: true,
                 data: mint ? { mint } : undefined,
               },
-              trigger: null,
+              trigger: Platform.OS === 'android' ? { channelId: 'geiger-alerts' } : null,
             })
           }
         } catch {
@@ -125,66 +112,99 @@ export default function SentinelScreen() {
     }
   }
 
-  const handleLiveSync = async () => {
-    if (syncing) return
-    triggerKeycapClick()
-    setSyncing(true)
-    try {
-      await pingProxy()
-      let breaches = 0
-      for (const item of watchlist) {
-        try {
-          const audit = await fetchTokenAudit(proxyUrl, item.mint)
-          const nextPrice = audit.token.priceUsd
-          const nextLiq = audit.topPool?.reserveUsd ?? 0
-          const buys1h = audit.topPool?.buys1h ?? 0
-          const sells1h = audit.topPool?.sells1h ?? 0
+  const syncingRef = useRef(false)
 
-          // Evaluate armed rules against previous snapshot
-          if (item.thresholds.liqDrop20 && item.lastLiquidityUsd > 0 && nextLiq < item.lastLiquidityUsd * 0.8) {
-            breaches += 1
-            await dispatchNativeAlert(
-              `LIQ DROP · ${item.symbol}`,
-              `Pool liquidity dropped >20% on CoinGecko feed.`,
-              item.mint,
-            )
-          } else if (
-            item.thresholds.priceMove15 &&
-            item.lastPriceUsd > 0 &&
-            Math.abs(nextPrice - item.lastPriceUsd) / item.lastPriceUsd >= 0.15
-          ) {
-            breaches += 1
-            await dispatchNativeAlert(
-              `PRICE SWING · ${item.symbol}`,
-              `Price moved ±15% from armed baseline.`,
-              item.mint,
-            )
-          } else if (item.thresholds.sellSurge3x && buys1h > 0 && sells1h >= buys1h * 3) {
-            breaches += 1
-            await dispatchNativeAlert(
-              `SELL SURGE >3X · ${item.symbol}`,
-              `1H sells (${sells1h}) exceed 3x buys (${buys1h}).`,
-              item.mint,
-            )
+  const syncWatchlistRules = useCallback(
+    async (silent = false) => {
+      if (syncingRef.current || watchlist.length === 0) return
+      syncingRef.current = true
+      if (!silent) triggerKeycapClick()
+      setSyncing(true)
+      try {
+        await pingProxy()
+        let breaches = 0
+        for (const item of watchlist) {
+          try {
+            const audit = await fetchTokenAudit(proxyUrl, item.mint)
+            const nextPrice = audit.token.priceUsd
+            const nextLiq = audit.topPool?.reserveUsd ?? 0
+            const buys1h = audit.topPool?.buys1h ?? 0
+            const sells1h = audit.topPool?.sells1h ?? 0
+
+            // Evaluate all armed rules independently (including 100% sell-only dumps where buys1h === 0)
+            if (item.thresholds.liqDrop20 && item.lastLiquidityUsd > 0 && nextLiq < item.lastLiquidityUsd * 0.8) {
+              breaches += 1
+              await dispatchNativeAlert(
+                `LIQ DROP · ${item.symbol}`,
+                `Pool liquidity dropped >20% on CoinGecko feed.`,
+                item.mint,
+              )
+            }
+            if (
+              item.thresholds.priceMove15 &&
+              item.lastPriceUsd > 0 &&
+              Math.abs(nextPrice - item.lastPriceUsd) / item.lastPriceUsd >= 0.15
+            ) {
+              breaches += 1
+              await dispatchNativeAlert(
+                `PRICE SWING · ${item.symbol}`,
+                `Price moved ±15% from armed baseline.`,
+                item.mint,
+              )
+            }
+            if (item.thresholds.sellSurge3x && (buys1h > 0 ? sells1h >= buys1h * 3 : sells1h >= 5)) {
+              breaches += 1
+              await dispatchNativeAlert(
+                `SELL SURGE >3X · ${item.symbol}`,
+                `1H sells (${sells1h}) exceed threshold vs buys (${buys1h}).`,
+                item.mint,
+              )
+            }
+
+            updateWatchlistTelemetry(item.mint, {
+              lastPriceUsd: nextPrice,
+              lastLiquidityUsd: nextLiq,
+              lastScore: audit.radiation.score,
+              lastLevel: audit.radiation.level,
+            })
+          } catch {
+            // Continue checking remaining armed tokens
           }
-
-          updateWatchlistTelemetry(item.mint, {
-            lastPriceUsd: nextPrice,
-            lastLiquidityUsd: nextLiq,
-            lastScore: audit.radiation.score,
-            lastLevel: audit.radiation.level,
-          })
-        } catch {
-          // Continue checking remaining armed tokens
         }
+        if (!silent && breaches === 0) {
+          showToast('WATCHDOG SYNCED', `Verified ${watchlist.length} armed tokens · 0 rule breaches`, 'clean')
+        }
+      } finally {
+        syncingRef.current = false
+        setSyncing(false)
       }
-      if (breaches === 0) {
-        showToast('WATCHDOG SYNCED', `Verified ${watchlist.length} armed tokens · 0 rule breaches`, 'clean')
-      }
-    } finally {
-      setSyncing(false)
-    }
+    },
+    [watchlist, pingProxy, proxyUrl, dispatchNativeAlert, updateWatchlistTelemetry, showToast],
+  )
+
+  const handleLiveSync = () => {
+    void syncWatchlistRules(false)
   }
+
+  // Real foreground watchdog polling (initial sync + every 60s + on app resume)
+  useEffect(() => {
+    if (watchlist.length === 0) return
+    void syncWatchlistRules(true)
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void syncWatchlistRules(true)
+      }
+    }, 60_000)
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncWatchlistRules(true)
+      }
+    })
+    return () => {
+      clearInterval(interval)
+      appSub.remove()
+    }
+  }, [syncWatchlistRules, watchlist.length])
 
   const handleOpenInReticle = (item: SentinelWatchItem) => {
     triggerKeycapClick()

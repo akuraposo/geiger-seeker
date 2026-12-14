@@ -8,6 +8,9 @@ publisher:
   website: https://github.com/akuraposo/geiger-seeker
   email: agoenkcoeg4@gmail.com
   support_email: agoenkcoeg4@gmail.com
+  media:
+    - purpose: icon
+      uri: ./assets/icon-512.png
 
 app:
   name: GEIGER

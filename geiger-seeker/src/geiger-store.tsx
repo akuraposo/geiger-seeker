@@ -243,8 +243,19 @@ export function GeigerProvider({ children }: PropsWithChildren) {
           if (Array.isArray(parsed)) setReceipts(parsed)
         }
         if (savedAlerts) {
-          const count = Number(savedAlerts)
-          if (Number.isFinite(count) && count >= 0) setAlertsFiredToday(count)
+          const today = new Date().toISOString().slice(0, 10)
+          try {
+            const parsed = JSON.parse(savedAlerts) as { date?: string; count?: number } | number
+            if (typeof parsed === 'object' && parsed !== null) {
+              if (parsed.date === today && typeof parsed.count === 'number' && parsed.count >= 0) {
+                setAlertsFiredToday(parsed.count)
+              }
+            } else if (typeof parsed === 'number' && Number.isFinite(parsed) && parsed >= 0) {
+              setAlertsFiredToday(parsed)
+            }
+          } catch {
+            // Ignore malformed alerts counter
+          }
         }
       } catch {
         // Ignore AsyncStorage hydration failures
@@ -419,16 +430,19 @@ export function GeigerProvider({ children }: PropsWithChildren) {
       const next: GeigerReceipt[] = [
         { ...receipt, id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
         ...prev,
-      ]
-      AsyncStorage.setItem(STORAGE_KEYS.receipts, JSON.stringify(next.slice(0, 50))).catch(() => undefined)
+      ].slice(0, 50)
+      AsyncStorage.setItem(STORAGE_KEYS.receipts, JSON.stringify(next)).catch(() => undefined)
       return next
     })
   }, [])
 
   const incrementAlertsFired = useCallback(() => {
+    const today = new Date().toISOString().slice(0, 10)
     setAlertsFiredToday((prev) => {
       const next = prev + 1
-      AsyncStorage.setItem(STORAGE_KEYS.alertsToday, String(next)).catch(() => undefined)
+      AsyncStorage.setItem(STORAGE_KEYS.alertsToday, JSON.stringify({ date: today, count: next })).catch(
+        () => undefined,
+      )
       return next
     })
   }, [])
